@@ -104,6 +104,7 @@
 /* #include <assert.h> -- Now using assert in ircd_log.h */
 #include <stdlib.h>
 #include <string.h>
+#include <openssl/crypto.h>
 
 int oper_password_match(const char* to_match, const char* passwd)
 {
@@ -124,7 +125,8 @@ int oper_password_match(const char* to_match, const char* passwd)
 
   if (!crypted)
    return 0;
-  res = strcmp(crypted, passwd);
+  res = strlen(crypted) != strlen(passwd) ||
+        CRYPTO_memcmp(crypted, passwd, strlen(passwd));
   MyFree(crypted);
   return 0 == res;
 }

@@ -48,6 +48,16 @@
 #include <sys/uio.h> /* IOV_MAX */
 #include <unistd.h> /* write() on failure of ssl_accept() */
 
+#ifdef _WIN32
+/* OpenSSL reports socket failures through WSAGetLastError(); map them onto
+ * errno wherever this file reads it. */
+static int tls_win_errno(void)
+{
+  win_set_errno_from_wsa();
+  return errno;
+}
+# define errno tls_win_errno()
+#endif
 /** Fill \a reason (if non-NULL) with a formatted TLS failure description. */
 static void tls_reason(char *reason, size_t reasonlen, const char *fmt, ...)
 {
@@ -510,7 +520,11 @@ void ircd_tls_close(void *ctx, const char *message)
 
 static void ssl_set_fd(SSL *tls, int fd)
 {
+#ifdef _WIN32
+  SSL_set_fd(tls, (int) win_sock_get(fd));
+#else
   SSL_set_fd(tls, fd);
+#endif
 
   BIO_set_nbio(SSL_get_rbio(tls), 1);
 

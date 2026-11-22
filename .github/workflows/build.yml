@@ -25,16 +25,58 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf automake bison flex
-
-      - name: Generate configure
-        run: ./autogen.sh
+          sudo apt-get install -y build-essential bison libssl-dev
 
       - name: Configure
-        run: ./configure
+        run: cmake --preset posix
 
       - name: Build
-        run: make -j$(nproc)
+        run: cmake --build --preset posix-release --parallel
 
       - name: Run unit tests
-        run: make check
+        run: ctest --preset posix-release
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenSSL
+        run: vcpkg install openssl:x64-windows-static
+
+      - name: Configure
+        run: cmake --preset msvc "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+
+      - name: Build
+        run: cmake --build --preset msvc-release
+
+      - name: Test
+        run: ctest --preset msvc-release
+
+  windows-mingw:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl
+
+      - name: Configure
+        run: cmake --preset mingw
+
+      - name: Build
+        run: cmake --build --preset mingw-release
+
+      - name: Test
+        run: ctest --preset mingw-release

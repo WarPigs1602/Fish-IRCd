@@ -27,6 +27,7 @@
 #include "ircd.h"
 #include "ircd_alloc.h"
 #include "ircd_log.h"
+#include "ircd_osdep.h"
 #include "ircd_snprintf.h"
 #include "s_debug.h"
 
@@ -62,7 +63,11 @@ extern struct Engine engine_epoll;
 #define ENGINE_EPOLL
 #endif /* USE_EPOLL */
 
-#ifdef USE_POLL
+#ifdef USE_WSAPOLL
+extern struct Engine engine_wsapoll;
+/** Address of fallback (WSAPoll) engine. */
+#define ENGINE_FALLBACK	&engine_wsapoll,
+#elif defined(USE_POLL)
 extern struct Engine engine_poll;
 /** Address of fallback (poll) engine. */
 #define ENGINE_FALLBACK	&engine_poll,
@@ -357,7 +362,12 @@ event_init(int max_sockets)
   evInfo.engine = evEngines[i]; /* save engine */
 
   if (!evInfo.engine->eng_signal) { /* engine can't do signals */
+#ifdef _WIN32
+    /* The engine only handles sockets, so the "pipe" is a loopback pair. */
+    if (os_socketpair(p)) {
+#else
     if (pipe(p)) {
+#endif
       log_write(LS_SYSTEM, L_CRIT, 0, "Failed to open signal pipe");
       exit(8);
     }

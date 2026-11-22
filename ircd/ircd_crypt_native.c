@@ -40,6 +40,21 @@
 #include <crypt.h>
 #endif
 
+#ifdef _WIN32
+/* Windows has no crypt(): the native mechanism is not registered and the
+ * fallback for untagged passwords can never match. */
+const char* ircd_crypt_native(const char* key, const char* salt)
+{
+ assert(NULL != key);
+ assert(NULL != salt);
+ return "";
+}
+
+void ircd_register_crypt_native(void)
+{
+}
+#else
+
 /** Simple routine that just calls crypt() with the supplied password and salt
  * @param key The password we're encrypting.
  * @param salt The salt we're using to encrypt key
@@ -83,3 +98,4 @@ crypt_mech_t* crypt_mech;
  
 return;
 }
+#endif /* _WIN32 */

@@ -125,12 +125,11 @@ entries: VIRTUAL_HOST, oper and locop privilege features.
 
 Deleted feature since it no longer applies: HIS_STATS_h.
 
-Compile Time Options:
+Compile-time options:
 
-A listing of supported compile-time options may be seen by running
-"./configure --help".  The defaults should be sane.  In particular,
-you should NOT compile with --enable-debug or with --disable-symbols
-on a production network.
+The supported CMake options can be listed with
+"cmake -LAH -N build/posix".  The defaults should be sane.  In particular,
+do not enable FISH_ENABLE_DEBUGMODE on a production network.
 
 Otherwise Undocumented Features:
 
@@ -138,8 +137,8 @@ Despite our preferences to keep these undocumented, they are
 occasionally useful, and are described here for users who may
 need them.
 
-To enable these, you need to add them to CFLAGS prior to running
-./configure, usually as in: CFLAGS="-O2 -D<option>" ./configure
+To enable these, pass them in CMAKE_C_FLAGS when configuring, for example:
+"cmake -S . -B build/posix -DCMAKE_C_FLAGS=-DNICKLEN=20".
 
 -DNICKLEN=20
 

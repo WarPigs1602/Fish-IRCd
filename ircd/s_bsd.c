@@ -168,6 +168,12 @@ static void connect_dns_callback(void* vptr, const struct irc_in_addr *addrs, in
  */
 void close_connections(int close_stderr)
 {
+#ifdef _WIN32
+  /* Descriptors are not inherited and the CRT descriptors must stay valid;
+   * only the sockets need to be released (before a restart, for example). */
+  (void)close_stderr;
+  win_close_all_sockets();
+#else
   int i;
   if (close_stderr)
   {
@@ -177,6 +183,7 @@ void close_connections(int close_stderr)
   }
   for (i = 3; i < MAXCONNECTIONS; ++i)
     close(i);
+#endif
 }
 
 /** Initialize process fd limit to MAXCONNECTIONS.

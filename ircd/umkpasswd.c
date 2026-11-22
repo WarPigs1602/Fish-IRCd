@@ -42,6 +42,7 @@
 #include "ircd_crypt_smd5.h"
 #include "ircd_crypt_native.h"
 #include "ircd_crypt_plain.h"
+#include "ircd_crypt_pbkdf2.h"
 
 /* bleah, evil globals */
 umkpasswd_conf_t* umkpasswd_conf;
@@ -128,10 +129,11 @@ long int n = 0;
  if((tmp = calloc(3, sizeof(char))) != NULL)
  {
   /* can't optimize this much more than just doing it twice */
-  n = ((float)(strlen(salts))*random()/(RAND_MAX+1.0));
+  /* random() yields values in [0, 2^31); RAND_MAX is only 32767 on Windows */
+  n = ((float)(strlen(salts))*random()/2147483648.0);
   memcpy(tmp, (salts+n), 1);
   sleep(2);
-  n = ((float)(strlen(salts))*random()/(RAND_MAX+1.0));
+  n = ((float)(strlen(salts))*random()/2147483648.0);
   memcpy((tmp+1), (salts+n), 1);
 
   Debug((DEBUG_DEBUG, "salts = %s", salts));
@@ -255,6 +257,7 @@ void load_mechs(void)
 
  ircd_register_crypt_native();
  ircd_register_crypt_smd5();
+ ircd_register_crypt_pbkdf2();
  ircd_register_crypt_plain(); /* yes I know it's slightly pointless */
 
 return;
@@ -286,23 +289,43 @@ crypt_mechs_t* mech;
 char* crypt_pass(const char* pw, const char* mech)
 {
 crypt_mechs_t* crypt_mech;
-char* salt, *untagged, *tagged;
+char *salt, *untagged, *tagged;
+char secure_salt[64];
+int secure;
 
  assert(NULL != pw);
  assert(NULL != mech);
 
- Debug((DEBUG_DEBUG, "pw = %s\n", pw));
  Debug((DEBUG_DEBUG, "mech = %s\n", mech));
 
  if (NULL == (crypt_mech = hunt_mech(mech)))
  {
-  printf("Unable to find mechanism %s\n", mech);
+  fprintf(stderr, "Unable to find mechanism %s\n", mech);
   return NULL;
  }
 
- salt = make_salt(default_salts);
+ secure = !strcmp(mech, "sha256") || !strcmp(mech, "sha512");
+ if (secure) {
+  if (!ircd_pbkdf2_make_salt(mech, secure_salt, sizeof(secure_salt))) {
+   fprintf(stderr, "Unable to generate a secure password salt.\n");
+   return NULL;
+  }
+  salt = secure_salt;
+ } else {
+  salt = make_salt(default_salts);
+  if (!salt) {
+   fprintf(stderr, "Unable to generate a password salt.\n");
+   return NULL;
+  }
+ }
 
  untagged = (char *)CryptFunc(crypt_mech->mech)(pw, salt);
+ if (!secure)
+  free(salt);
+ if (!untagged) {
+  fprintf(stderr, "Unable to hash password with %s.\n", mech);
+  return NULL;
+ }
  tagged = (char *)MyMalloc(strlen(untagged)+CryptTokSize(crypt_mech->mech)+1);
  memset(tagged, 0, strlen(untagged)+CryptTokSize(crypt_mech->mech)+1);
  strncpy(tagged, CryptTok(crypt_mech->mech), CryptTokSize(crypt_mech->mech));
@@ -451,10 +474,17 @@ char* pw, *crypted_pw;
  {
   pw = getpass("Password: ");
  }
+ if (NULL == pw) {
+  fprintf(stderr, "Unable to read password.\n");
+  return 1;
+ }
  crypted_pw = crypt_pass(pw, umkpasswd_conf->mech);
 
- printf("Crypted Pass: %s\n", crypted_pw);
  memset(pw, 0, strlen(pw));
+ if (!crypted_pw)
+  return 1;
+ printf("Crypted Pass: %s\n", crypted_pw);
+ MyFree(crypted_pw);
 
 return 0;
 }

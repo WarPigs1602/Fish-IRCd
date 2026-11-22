@@ -6,52 +6,63 @@ Source-Checkout.
 
 ## Voraussetzungen
 
-Benötigt werden ein C-Compiler, GNU make, Autoconf, Automake, Bison, Flex,
-pkg-config sowie die Entwicklungsdateien der gewünschten TLS-Bibliothek.
-Unter Debian oder Ubuntu installieren die folgenden Befehle die
-Build-Werkzeuge und die OpenSSL-Entwicklungsdateien:
+Benötigt werden CMake 3.21 oder neuer, ein C-Compiler, GNU make, Bison und die
+OpenSSL-Entwicklungsdateien für OPER-Passwort-Hashes (auch ohne TLS). Andere
+TLS-Backends benötigen zusätzlich ihre jeweiligen Entwicklungsdateien. Unter
+Debian oder Ubuntu installieren die folgenden Befehle die Build-Werkzeuge und die
+OpenSSL-Entwicklungsdateien:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential autoconf automake bison flex pkg-config libssl-dev
+sudo apt-get install build-essential cmake bison libssl-dev
 ```
 
-## Build-System erzeugen und kompilieren
+## Konfigurieren und kompilieren
 
-Führen Sie im Stammverzeichnis des Repositorys die folgenden Schritte aus,
-um das Build-System zu erzeugen, das Projekt zu konfigurieren und zu
-kompilieren:
+Konfigurieren Sie im Stammverzeichnis des Repositorys das POSIX-Build mit dem
+gewünschten Installationspräfix und TLS-Backend. Kompilieren Sie anschließend
+und führen Sie die Unit-Tests aus:
 
 ```sh
-./autogen.sh
-./configure --prefix="$HOME" --with-tls=openssl
-make
-make check
+cmake --preset posix -DCMAKE_INSTALL_PREFIX="$HOME" -DFISH_TLS_BACKEND=OPENSSL
+cmake --build --preset posix-release --parallel
+ctest --preset posix-release
 ```
 
-Das Installationspräfix ist standardmäßig Ihr Home-Verzeichnis. Das
-TLS-Backend lässt sich mit `--with-tls=none`, `--with-tls=openssl`,
-`--with-tls=gnutls` oder `--with-tls=libtls` auswählen. Installieren Sie vor
-der Konfiguration die passenden Entwicklungsdateien. Weitere
-Konfigurationsoptionen finden Sie mit `./configure --help`.
+`FISH_TLS_BACKEND` akzeptiert `AUTO`, `NONE`, `OPENSSL`, `GNUTLS` oder
+`LIBTLS`. `AUTO` bevorzugt OpenSSL, danach GnuTLS und libtls; ist keines
+verfügbar, wird TLS deaktiviert. Installieren Sie vor der Konfiguration die
+passenden Entwicklungsdateien.
+Weitere Build-Optionen finden Sie mit `cmake -LAH -N build/posix`.
 
 ## Installieren und konfigurieren
 
 Installieren Sie den Server und die Beispielkonfiguration:
 
 ```sh
-make install
+cmake --install build/posix
 ```
 
 Mit den obigen Befehlen wird der Server unter `$HOME/bin/ircd` installiert;
-das Datenverzeichnis ist `$HOME/lib`. `make install` legt die
-Beispielkonfiguration unter `$HOME/lib/example.conf` ab. Kopieren Sie sie
+das Datenverzeichnis ist `$HOME/lib`. Die Beispielkonfiguration wird unter
+`$HOME/lib/example.conf` abgelegt. Kopieren Sie sie
 unter den Namen der Standardkonfigurationsdatei und passen Sie sie an:
 
 ```sh
 cp "$HOME/lib/example.conf" "$HOME/lib/ircd.conf"
 ${EDITOR:-vi} "$HOME/lib/ircd.conf"
 ```
+
+Erzeugen Sie für einen Operator einen Passwort-Hash und tragen Sie den
+vollständigen ausgegebenen Wert im Feld `password` des Operator-Blocks ein:
+
+```sh
+"$HOME/bin/umkpasswd" -m sha256
+# Alternativ: "$HOME/bin/umkpasswd" -m sha512
+```
+
+Das Passwort wird interaktiv abgefragt. Verwenden Sie für die OPER-Anmeldung
+eine TLS-Verbindung, da der Client dabei das Passwort sendet.
 
 Prüfen Sie die Konfiguration sorgfältig, bevor Sie den Server für ein
 Netzwerk erreichbar machen. Legen Sie insbesondere die Serveridentität,
@@ -71,9 +82,10 @@ Der erste Befehl prüft die Konfiguration und beendet sich danach. Der zweite
 startet den Server, ohne ihn vom Terminal zu lösen. Lassen Sie `-n` weg,
 damit sich der Server vom Terminal löst.
 
-Für eine systemweite Installation wählen Sie bei `./configure` ein passendes
-Präfix (zum Beispiel `/usr/local`) und installieren Sie den Server mit den
-für dieses Präfix erforderlichen Berechtigungen. Mit `--with-dpath=dir` lässt
-sich ein anderes Server-Datenverzeichnis festlegen. Weitere Hinweise zur
+Für eine systemweite Installation konfigurieren Sie ein passendes Präfix
+(zum Beispiel `-DCMAKE_INSTALL_PREFIX=/usr/local`) und installieren Sie den
+Server mit den für dieses Präfix erforderlichen Berechtigungen. Mit
+`-DFISH_DPATH=dir` lässt sich ein anderes Server-Datenverzeichnis festlegen.
+Weitere Hinweise zur
 Konfiguration finden Sie in [`doc/example.conf`](doc/example.conf) und in
 der Dokumentation unter [`doc/`](doc/).

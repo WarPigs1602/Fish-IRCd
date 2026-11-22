@@ -1,0 +1,64 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "msvc",
+      "displayName": "Windows / MSVC (Visual Studio, x64)",
+      "description": "Uses the Visual Studio 2022 generator; override with -G for other versions.",
+      "generator": "Visual Studio 17 2022",
+      "binaryDir": "${sourceDir}/build/msvc",
+      "architecture": { "value": "x64", "strategy": "set" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "msvc-tls",
+      "displayName": "Windows / MSVC with OpenSSL (vcpkg)",
+      "inherits": "msvc",
+      "binaryDir": "${sourceDir}/build/msvc-tls",
+      "cacheVariables": {
+        "FISH_ENABLE_TLS": "ON",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "CMAKE_TOOLCHAIN_FILE": { "type": "FILEPATH", "value": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" }
+      }
+    },
+    {
+      "name": "mingw",
+      "displayName": "Windows / MinGW-w64 (GCC + Ninja)",
+      "description": "gcc, ninja and cmake must be on PATH (MSYS2 ucrt64, WinLibs, ...).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/mingw",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_BUILD_TYPE": "Release"
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "posix",
+      "displayName": "POSIX / native C compiler",
+      "description": "Uses the native Unix Makefiles generator.",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/posix",
+      "condition": {
+        "type": "not",
+        "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "msvc-release", "configurePreset": "msvc", "configuration": "Release" },
+    { "name": "msvc-debug", "configurePreset": "msvc", "configuration": "Debug" },
+    { "name": "msvc-tls-release", "configurePreset": "msvc-tls", "configuration": "Release" },
+    { "name": "mingw-release", "configurePreset": "mingw" },
+    { "name": "posix-release", "configurePreset": "posix" }
+  ],
+  "testPresets": [
+    { "name": "msvc-release", "configurePreset": "msvc", "configuration": "Release",
+      "output": { "outputOnFailure": true } },
+    { "name": "mingw-release", "configurePreset": "mingw",
+      "output": { "outputOnFailure": true } },
+    { "name": "posix-release", "configurePreset": "posix",
+      "output": { "outputOnFailure": true } }
+  ]
+}

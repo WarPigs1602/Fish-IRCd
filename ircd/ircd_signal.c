@@ -114,7 +114,12 @@ static void sigint_callback(struct Event* ev)
   assert(SIGINT == sig_signal(ev_signal(ev)));
   assert(SIGINT == ev_data(ev));
 
+#ifdef _WIN32
+  /* Ctrl+C / Ctrl+Break: restarting in the same console is not useful. */
+  server_die("caught signal: SIGINT");
+#else
   server_restart("caught signal: SIGINT");
+#endif
 }
 
 /** Allocate a child callback record.

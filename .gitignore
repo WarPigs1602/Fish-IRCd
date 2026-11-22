@@ -1,33 +1,8 @@
-# Autotools generated files
-/configure
-/aclocal.m4
-/config.h.in
-/config.guess
-/config.sub
-/install-sh
-/missing
-/depcomp
-/compile
-/ylwrap
-/test-driver
-/stamp-h.in
-/autom4te.cache/
-/config.h
-/config.log
-/config.status
-/config.cache
-/stamp-h
-/stamp-h1
-
-# Generated Makefile.in (automake output) and Makefile (configure output)
-Makefile.in
-Makefile
-
 # Editor/tool backup files
 *~
 
 # Build artifacts
-.deps/
+build/
 .project
 ircu.tags
 **/__pycache__
@@ -36,3 +11,6 @@ ircu.tags
 tests/debug-output/*
 !tests/debug-output/.gitkeep
 tests/debug-output/failures/
+
+/out/
+/CMakeUserPresets.json

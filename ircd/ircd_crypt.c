@@ -27,11 +27,8 @@
  * password formats by the grace of magic tokens at the beginning of the 
  * password e.g. $SMD5 for Salted MD5, $CRYPT for native crypt(), etc.
  *
- * Currently crypt routines are implemented for: the native crypt() 
- * function, Salted MD5 and a plain text mechanism which should only
- * be used for testing.  I intend to add Blowfish, 3DES and possibly
- * SHA1 support as well at some point, but I'll need to check the
- * possible problems that'll cause with stupid crypto laws.
+ * The available mechanisms include PBKDF2-HMAC-SHA-256/512, native
+ * crypt(), Salted MD5 and a plain text mechanism for testing.
  *
  * It's also designed to be "ready" for the modularisation of ircu, so 
  * someone get round to doing it, because I'm not doing it ;)
@@ -53,6 +50,7 @@
 
 /* while we're not modular, we need their init functions */
 #include "ircd_crypt_native.h"
+#include "ircd_crypt_pbkdf2.h"
 #include "ircd_crypt_plain.h"
 #include "ircd_crypt_smd5.h"
 
@@ -137,7 +135,6 @@ crypt_mechs_t* crypt_mech;
  assert(NULL != key);
  assert(NULL != salt);
 
- Debug((DEBUG_DEBUG, "ircd_crypt: key is %s", key));
  Debug((DEBUG_DEBUG, "ircd_crypt: salt is %s", salt));
 
  crypt_mech = crypt_mechs_root->next;
@@ -204,7 +201,7 @@ crypt_mechs_t* crypt_mech;
  {
    char *s;
    temp_hashed_pass = (char*)ircd_crypt_native(key, salt);
-   if (!ircd_strcmp(temp_hashed_pass, salt))
+   if (temp_hashed_pass && !ircd_strcmp(temp_hashed_pass, salt))
    {
      DupString(s, temp_hashed_pass);
      return s;
@@ -216,7 +213,7 @@ crypt_mechs_t* crypt_mech;
 
 /** Some basic init.
  * This function loads initalises the crypt mechanisms linked list and 
- * currently loads the default mechanisms (Salted MD5, Crypt() and PLAIN).  
+ * currently loads the default mechanisms.
  * The last step is only needed while ircu is not properly modular.
  *  
  * When ircu is modular this will be the entry function for the ircd_crypt
@@ -239,6 +236,7 @@ void ircd_crypt_init(void)
 /* temporary kludge until we're modular.  manually call the
    register functions for crypt mechanisms */
  ircd_register_crypt_smd5();
+ ircd_register_crypt_pbkdf2();
  ircd_register_crypt_plain();
  ircd_register_crypt_native();
 

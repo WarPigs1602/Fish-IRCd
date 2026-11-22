@@ -1,0 +1,58 @@
+#ifndef FISH_CONFIG_H
+#define FISH_CONFIG_H
+
+#define CPATH "@FISH_CPATH@"
+#define DOMAINNAME "*@FISH_DOMAINNAME@"
+#define DPATH "@FISH_DPATH@"
+#define LPATH "@FISH_LPATH@"
+#define SPATH "@FISH_SPATH@"
+#define MAXCONNECTIONS @FISH_MAX_CONNECTIONS@
+
+#define PACKAGE "fish-ircd"
+#define PACKAGE_BUGREPORT ""
+#define PACKAGE_NAME "Fish-IRCd"
+#define PACKAGE_STRING "Fish-IRCd @FISH_VERSION@"
+#define PACKAGE_TARNAME "fish-ircd"
+#define PACKAGE_URL ""
+#define PACKAGE_VERSION "@FISH_VERSION@"
+#define VERSION "@FISH_VERSION@"
+
+#cmakedefine DEBUGMODE 1
+#cmakedefine EPOLL_NEED_BODY 1
+#cmakedefine FORCEINLINE 1
+#cmakedefine HAVE_CRYPT_H 1
+#cmakedefine HAVE_GETRUSAGE 1
+#cmakedefine HAVE_INTTYPES_H 1
+#cmakedefine HAVE_POLL_H 1
+#cmakedefine HAVE_SETRLIMIT 1
+#cmakedefine HAVE_SSL_SET_CIPHERSUITES 1
+#cmakedefine HAVE_STDIO_H 1
+#cmakedefine HAVE_STDINT_H 1
+#cmakedefine HAVE_STDLIB_H 1
+#cmakedefine HAVE_STRING_H 1
+#cmakedefine HAVE_SYS_PARAM_H 1
+#cmakedefine HAVE_SYS_RESOURCE_H 1
+#cmakedefine HAVE_SYS_STAT_H 1
+#cmakedefine HAVE_SYS_TIME_H 1
+#cmakedefine HAVE_SYS_TYPES_H 1
+#cmakedefine HAVE_TIMES 1
+#cmakedefine HAVE_UNISTD_H 1
+#cmakedefine HAVE_VA_COPY 1
+#cmakedefine HAVE___VA_COPY 1
+#cmakedefine IRCU_SOLARIS 1
+#cmakedefine IPV6 1
+#cmakedefine NBLOCK_POSIX 1
+#cmakedefine STDC_HEADERS 1
+#cmakedefine USE_DEVPOLL 1
+#cmakedefine USE_EPOLL 1
+#cmakedefine USE_KQUEUE 1
+#cmakedefine USE_POLL 1
+
+#define SIZEOF_INT @SIZEOF_INT@
+#define SIZEOF_INT64_T @SIZEOF_INT64_T@
+#define SIZEOF_LONG @SIZEOF_LONG@
+#define SIZEOF_LONG_LONG @SIZEOF_LONG_LONG@
+#define SIZEOF_SHORT @SIZEOF_SHORT@
+#define SIZEOF_VOID_P @SIZEOF_VOID_P@
+
+#endif

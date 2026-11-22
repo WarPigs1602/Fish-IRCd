@@ -725,7 +725,7 @@ int set_nick_name(struct Client* cptr, struct Client* sptr,
  */
 static unsigned char hash_target(void *target)
 {
-  unsigned long value = (unsigned long) target;
+  uintptr_t value = (uintptr_t) target;
   return (unsigned char) (value >> 16) ^ (value >> 8);
 }
 

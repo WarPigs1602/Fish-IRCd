@@ -1,0 +1,31 @@
+foreach(mechanism IN ITEMS sha256 sha512)
+  foreach(attempt RANGE 1 2)
+    execute_process(COMMAND "${GENERATOR}" -m "${mechanism}" password
+      RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
+      OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT status EQUAL 0)
+      message(FATAL_ERROR "umkpasswd ${mechanism} failed: ${error}")
+    endif()
+    string(REGEX REPLACE "^Crypted Pass: " "" hash "${output}")
+    string(TOUPPER "${mechanism}" mechanism_upper)
+    if(NOT hash MATCHES "^\\$PBKDF2-${mechanism_upper}\\$")
+      message(FATAL_ERROR "Unexpected umkpasswd output: ${output}")
+    endif()
+    execute_process(COMMAND "${CHECKER}" "${hash}"
+      RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE error)
+    if(NOT status EQUAL 0)
+      message(FATAL_ERROR "Generated ${mechanism} hash failed verification: ${error}")
+    endif()
+    if(attempt EQUAL 1)
+      set(first_hash "${hash}")
+    elseif(hash STREQUAL first_hash)
+      message(FATAL_ERROR "umkpasswd ${mechanism} reused its salt")
+    endif()
+  endforeach()
+
+  execute_process(COMMAND "${GENERATOR}" -m invalid password
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET)
+  if(status EQUAL 0)
+    message(FATAL_ERROR "umkpasswd accepted an unknown mechanism")
+  endif()
+endforeach()

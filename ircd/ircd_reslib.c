@@ -92,6 +92,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#ifdef _WIN32
+# include <iphlpapi.h>
+#endif
 
 #define NS_TYPE_ELT             0x40 /**< EDNS0 extended label type */
 #define DNS_LABELTYPE_BITSTRING 0x41 /**< Bitstring label */
@@ -162,6 +165,29 @@ irc_res_init(void)
 static int
 parse_resvconf(void)
 {
+#ifdef _WIN32
+  /* No resolv.conf: ask the IP helper API for the configured DNS servers. */
+  FIXED_INFO *info;
+  ULONG len = 0;
+  IP_ADDR_STRING *ns;
+
+  if (GetNetworkParams(NULL, &len) != ERROR_BUFFER_OVERFLOW)
+    return(-1);
+  info = (FIXED_INFO *)malloc(len);
+  if (info == NULL)
+    return(-1);
+  if (GetNetworkParams(info, &len) != NO_ERROR) {
+    free(info);
+    return(-1);
+  }
+  if (info->DomainName[0] != '\0')
+    ircd_strncpy(irc_domain, info->DomainName, HOSTLEN);
+  for (ns = &info->DnsServerList; ns != NULL; ns = ns->Next)
+    if (ns->IpAddress.String[0] != '\0')
+      add_nameserver(ns->IpAddress.String);
+  free(info);
+  return(irc_nscount > 0 ? 0 : -1);
+#else
   char *p;
   char *opt;
   char *arg;
@@ -216,6 +242,7 @@ parse_resvconf(void)
 
   fbclose(file);
   return(0);
+#endif /* _WIN32 */
 }
 
 /** Add a resolver to #irc_nsaddr_list.

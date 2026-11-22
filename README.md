@@ -13,32 +13,38 @@ This repository is a development snapshot, not a ready-to-run public IRC network
 - P10 server-to-server protocol and ircu2-derived configuration.
 - TLS support through OpenSSL, GnuTLS, or libtls.
 - IPv4/IPv6 networking, SASL, WebSocket listeners, and IRCv3 features including BATCH and CHATHISTORY.
-- Autotools-based build, with C unit tests and a Python/Docker integration test suite.
+- CMake-based build with C unit tests and a Python/Docker integration test suite.
 
 The current source identifies as `Fish-IRCd(1.0-SNAPSHOT)` and is based on ircu2 u2.10.12.19, with snircd 1.3.5 compatibility noted in its version string. See [`include/patchlevel.h`](include/patchlevel.h) for the version definition and [`ChangeLog.11`](ChangeLog.11), [`ChangeLog.12`](ChangeLog.12), and [`RELEASE.NOTES`](RELEASE.NOTES) for upstream history.
 
-## Classic installation
+## POSIX installation
 
-On Debian or Ubuntu, install the build tools and a TLS development library:
+On Debian or Ubuntu, install CMake, the build tools, Bison, and OpenSSL
+development files (required for operator password hashing even without TLS):
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential autoconf automake bison flex pkg-config libssl-dev
+sudo apt-get install build-essential cmake bison libssl-dev
 ```
 
-From the repository root, generate the build system, configure, compile, run the C test suite, and install under your home directory:
+From the repository root, configure the POSIX build, compile it, run the C
+unit tests, and install under your home directory:
 
 ```sh
-./autogen.sh
-./configure --prefix="$HOME" --with-tls=openssl
-make
-make check
-make install
+cmake --preset posix -DCMAKE_INSTALL_PREFIX="$HOME" -DFISH_TLS_BACKEND=OPENSSL
+cmake --build --preset posix-release --parallel
+ctest --preset posix-release
+cmake --install build/posix
 ```
 
-`--with-tls` accepts `none`, `openssl`, `gnutls`, or `libtls`; install the matching development package before configuring. To see the other configure options, run `./configure --help`.
+`FISH_TLS_BACKEND` accepts `AUTO`, `NONE`, `OPENSSL`, `GNUTLS`, or `LIBTLS`;
+`AUTO` prefers OpenSSL, then GnuTLS, then libtls, and disables TLS if none is
+available. Install the matching development package before configuring.
+Inspect other options with
+`cmake -LAH -N build/posix`.
 
-The default data directory with this prefix is `$HOME/lib`. Copy the example configuration there and edit it for your server:
+The default data directory with this prefix is `$HOME/lib`. Copy the example
+configuration there and edit it for your server:
 
 ```sh
 cp "$HOME/lib/example.conf" "$HOME/lib/ircd.conf"
@@ -75,6 +81,7 @@ The suite also supports pytest markers such as `single_server`, `multi_server`, 
 ## Documentation
 
 - [`INSTALL.md`](INSTALL.md) — build and installation notes.
+- [`INSTALL_WINDOWS.md`](INSTALL_WINDOWS.md) — building with MSVC or MinGW-w64 on Windows.
 - [`INSTALL_DE.md`](INSTALL_DE.md) — Installationsanleitung auf Deutsch.
 - [`INSTALL_FR.md`](INSTALL_FR.md) — guide d'installation en français.
 - [`doc/example.conf`](doc/example.conf) — sample server configuration.

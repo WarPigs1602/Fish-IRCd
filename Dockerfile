@@ -20,15 +20,12 @@ ARG SANITIZE=
 RUN apt-get update && apt-get install -y --no-install-recommends \
   gcc \
   make \
+  cmake \
   bison \
-  flex \
-  autoconf \
-  automake \
-  autoconf-archive \
   libc6-dev \
+  libssl-dev \
   pkg-config \
-  $(if [ "$TLS_BACKEND" = "openssl" ]; then echo libssl-dev; \
-  elif [ "$TLS_BACKEND" = "gnutls" ]; then echo libgnutls28-dev; \
+  $(if [ "$TLS_BACKEND" = "gnutls" ]; then echo libgnutls28-dev; \
   elif [ "$TLS_BACKEND" = "libtls" ]; then echo libtls-dev; fi) \
   $(if [ -n "$SANITIZE" ]; then echo libasan8; fi) \
   && rm -rf /var/lib/apt/lists/*
@@ -36,19 +33,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build/ircu2
 COPY . .
 
-# Remove any host-compiled binaries (e.g., macOS Mach-O) so make rebuilds for Linux
-RUN find . -name '*.o' -delete && rm -f ircd/ircd
-
-RUN ./autogen.sh \
-  && if [ -n "$SANITIZE" ]; then \
-  export CFLAGS="-fsanitize=$SANITIZE -fno-omit-frame-pointer -g -O1"; \
-  export LDFLAGS="-fsanitize=$SANITIZE"; \
-  fi; \
-  ./configure --prefix=/opt/ircu --with-maxcon=256 --enable-debug --with-tls=${TLS_BACKEND} \
-  && make
+RUN if [ -n "$SANITIZE" ]; then \
+  cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_INSTALL_PREFIX=/opt/ircu -DFISH_DPATH=/opt/ircu/lib \
+    -DFISH_MAX_CONNECTIONS=256 -DFISH_ENABLE_DEBUGMODE=ON \
+    -DFISH_BUILD_TESTS=OFF -DFISH_TLS_BACKEND=${TLS_BACKEND} \
+    -DCMAKE_C_FLAGS="-fsanitize=$SANITIZE -fno-omit-frame-pointer -g -O1" \
+    -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=$SANITIZE"; \
+  else \
+  cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_INSTALL_PREFIX=/opt/ircu -DFISH_DPATH=/opt/ircu/lib \
+    -DFISH_MAX_CONNECTIONS=256 -DFISH_ENABLE_DEBUGMODE=ON \
+    -DFISH_BUILD_TESTS=OFF -DFISH_TLS_BACKEND=${TLS_BACKEND}; \
+  fi \
+  && cmake --build build --parallel
 
 # ---------------------------------------------------------------------------
-# Stage: build the current Undernet production release from GitHub
+# Stage: build the current Undernet production release from GitHub.
+# This downloaded legacy release provides only its own Autotools build.
 # https://github.com/UndernetIRC/ircu2/releases
 # ---------------------------------------------------------------------------
 FROM debian:trixie-slim AS builder-release
@@ -88,8 +90,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   perl \
   gdb \
   valgrind \
-  $(if [ "$TLS_BACKEND" = "openssl" ]; then echo libssl3t64; \
-  elif [ "$TLS_BACKEND" = "gnutls" ]; then echo libgnutls30t64; \
+  libssl3t64 \
+  $(if [ "$TLS_BACKEND" = "gnutls" ]; then echo libgnutls30t64; \
   elif [ "$TLS_BACKEND" = "libtls" ]; then echo libtls28t64; fi) \
   $(if [ -n "$SANITIZE" ]; then echo libasan8; fi) \
   && rm -rf /var/lib/apt/lists/*
@@ -131,8 +133,8 @@ COPY --from=builder-release /build/ircd /opt/ircu/bin/ircd
 RUN chown ircu:ircu /opt/ircu/bin/ircd
 
 # ---------------------------------------------------------------------------
-# Final: working-tree binary (default target — must stay last)
+# Final: working-tree CMake binary (default target — must stay last)
 # ---------------------------------------------------------------------------
 FROM runtime-base AS runtime-tree
-COPY --from=builder-tree /build/ircu2/ircd/ircd /opt/ircu/bin/ircd
+COPY --from=builder-tree /build/ircu2/build/ircd /opt/ircu/bin/ircd
 RUN chown ircu:ircu /opt/ircu/bin/ircd

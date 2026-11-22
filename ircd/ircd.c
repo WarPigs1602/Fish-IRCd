@@ -119,6 +119,8 @@ char          *debugmode         = "";    /**< Server debug level */
 char          *ircd_tls_keyfile;          /**< Private key file for TLS */
 char          *ircd_tls_certfile;         /**< Public key file for TLS */
 static char   *dpath             = DPATH; /**< Working directory for daemon */
+/** Path of the executable, used to restart the server. */
+static const char *spath         = SPATH;
 static char   *dbg_client;                /**< Client specifier for chkconf */
 
 static struct Timer connect_timer; /**< timer structure for try_connections() */
@@ -189,16 +191,24 @@ void server_restart(const char *message)
 
   reap_children();
 
-  execv(SPATH, thisServer.argv);
+#ifdef _WIN32
+  /* No exec(): release the pid file lock, start the new image and leave. */
+  if (thisServer.pid_fd >= 0)
+    close(thisServer.pid_fd);
+  if (win_spawn(spath, thisServer.argv, -1, -1, -1) > 0)
+    exit(0);
+#else
+  execv(spath, thisServer.argv);
+#endif
 
   /* Have to reopen since it has been closed above */
   log_reopen();
 
-  log_write(LS_SYSTEM, L_CRIT, 0, "execv(%s,%s) failed: %m", SPATH,
+  log_write(LS_SYSTEM, L_CRIT, 0, "execv(%s,%s) failed: %m", spath,
 	    *thisServer.argv);
 
   Debug((DEBUG_FATAL, "Couldn't restart server \"%s\": %s",
-         SPATH, (strerror(errno)) ? strerror(errno) : ""));
+         spath, (strerror(errno)) ? strerror(errno) : ""));
   exit(8);
 }
 
@@ -524,7 +534,9 @@ static void parse_command_line(int argc, char** argv) {
 #ifdef USE_EPOLL
       printf("epoll_*() ");
 #endif
-#ifdef USE_POLL
+#ifdef USE_WSAPOLL
+      printf("WSAPoll()");
+#elif defined(USE_POLL)
       printf("poll()");
 #else
       printf("select()");
@@ -567,6 +579,12 @@ static void parse_command_line(int argc, char** argv) {
  * @param[in] no_fork If non-zero, do not fork into the background.
  */
 static void daemon_init(int no_fork) {
+#ifdef _WIN32
+  /* There is no fork(); the server always stays in the foreground. Run it as
+   * a service wrapper or from a hidden window to detach it. */
+  (void)no_fork;
+  return;
+#else
   if (no_fork)
     return;
 
@@ -584,6 +602,7 @@ static void daemon_init(int no_fork) {
 #endif
 
   setsid();
+#endif
 }
 
 /** Check that we have access to a particular file.
@@ -654,6 +673,14 @@ static int set_userid_if_needed(void) {
  * @param[in] argv Arguments to program execution.
  */
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  static char exe_path[MAX_PATH];
+
+  win_compat_init();
+  if (GetModuleFileNameA(NULL, exe_path, sizeof(exe_path)) > 0 &&
+      GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    spath = exe_path;
+#endif
   CurrentTime = time(NULL);
 
   thisServer.argc = argc;
@@ -686,7 +713,7 @@ int main(int argc, char **argv) {
     return 3;
 
   /* Check paths for accessibility */
-  if (!check_file_access(SPATH, 'S', X_OK) ||
+  if (!check_file_access(spath, 'S', X_OK) ||
       !check_file_access(configfile, 'c', R_OK))
     return 4;
 

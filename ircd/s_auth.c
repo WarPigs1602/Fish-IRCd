@@ -1646,7 +1646,12 @@ int iauth_do_spawn(struct IAuth *iauth, int automatic)
   }
 
   /* Attempt to fork a child process. */
+#ifdef _WIN32
+  /* The child gets its end of both socket pairs as stdin/stdout/stderr. */
+  cpid = win_spawn(iauth->i_argv[0], iauth->i_argv, s_io[1], s_io[1], s_err[1]);
+#else
   cpid = fork();
+#endif
   if (cpid < 0) {
     /* Error forking the child, still in parent. */
     res = errno;
@@ -1679,6 +1684,7 @@ int iauth_do_spawn(struct IAuth *iauth, int automatic)
     return 0;
   }
 
+#ifndef _WIN32
   /* We are the child process.
    * Duplicate our end of the socket to stdin, stdout and stderr.
    * Then close all the higher-numbered FDs and exec the process.
@@ -1693,6 +1699,9 @@ int iauth_do_spawn(struct IAuth *iauth, int automatic)
   /* If we got here, something was seriously wrong. */
   fprintf(stderr, "Unable to exec IAuth: %s\n", strerror(errno));
   exit(EXIT_FAILURE);
+#else
+  return 0; /* not reached: win_spawn() never returns zero */
+#endif
 }
 
 /** See if an %IAuth program must be spawned.

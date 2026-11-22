@@ -1,9 +1,10 @@
 .git
 *.o
-config.cache
-config.status
-config.log
-stamp-h
+build/
+out/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
 specs/
 tests/__pycache__/
 .claude/

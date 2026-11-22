@@ -3,8 +3,9 @@
 Before the pool-ceiling fix, a message whose relayed tag prefix + body exceeded
 the MsgBuf pool maximum (2048 bytes, MB_MAX_SHIFT=11) drove
 make_wire_msgbuf() -> msgq_raw_alloc() past the largest pool bucket. In the
-docker build (./configure --enable-debug, asserts on, optionally ASan) that is
-an assertion abort / out-of-bounds msgBufs[] index -> the server crashes.
+Docker CMake build (FISH_ENABLE_DEBUGMODE=ON, assertions on, optionally ASan)
+that is an assertion abort / out-of-bounds msgBufs[] index -> the server
+crashes.
 
 The test config sets CLIENTTAGDENY = "*,-example.com/foo", so the
 client-only tag `+example.com/foo` is the one tag a client may have relayed.
