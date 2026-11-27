@@ -339,6 +339,8 @@ void closelog(void);
 /* Process creation used by the iauth and restart code.  A negative fd leaves
  * the corresponding standard handle untouched. */
 pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err);
+/* Start the server with its original working directory, optionally detached. */
+int win_spawn_server(const char *path, char *const argv[], const char *directory, int detached);
 
 /* BSD random() and getpass() used by umkpasswd. */
 long  win_random(void);

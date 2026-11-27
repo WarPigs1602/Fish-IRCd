@@ -99,7 +99,10 @@ extern void mem_dbg_initialise(void);
 enum {
   BOOT_DEBUG = 1,  /**< Enable debug output. */
   BOOT_TTY   = 2,  /**< Stay connected to TTY. */
-  BOOT_CHKCONF = 4 /**< Exit after reading configuration file. */
+  BOOT_CHKCONF = 4, /**< Exit after reading configuration file. */
+#ifdef _WIN32
+  BOOT_WIN_CHILD = 8 /**< Already detached by the Windows parent process. */
+#endif
 };
 
 
@@ -122,6 +125,9 @@ static char   *dpath             = DPATH; /**< Working directory for daemon */
 /** Path of the executable, used to restart the server. */
 static const char *spath         = SPATH;
 static char   *dbg_client;                /**< Client specifier for chkconf */
+#ifdef _WIN32
+static char initial_directory[32768];
+#endif
 
 static struct Timer connect_timer; /**< timer structure for try_connections() */
 static struct Timer ping_timer; /**< timer structure for check_pings() */
@@ -195,8 +201,19 @@ void server_restart(const char *message)
   /* No exec(): release the pid file lock, start the new image and leave. */
   if (thisServer.pid_fd >= 0)
     close(thisServer.pid_fd);
-  if (win_spawn(spath, thisServer.argv, -1, -1, -1) > 0)
+  if (win_spawn_server(spath, thisServer.argv, initial_directory,
+                       !!(thisServer.bootopt & BOOT_WIN_CHILD)))
     exit(0);
+  {
+    DWORD error = GetLastError();
+    log_reopen();
+    log_write(LS_SYSTEM, L_CRIT, 0, "Restart failed (Windows error %lu)",
+              (unsigned long)error);
+    if (thisServer.bootopt & BOOT_TTY)
+      fprintf(stderr, "Restart failed (Windows error %lu)\n",
+              (unsigned long)error);
+  }
+  exit(8);
 #else
   execv(spath, thisServer.argv);
 #endif
@@ -227,19 +244,30 @@ static void outofmemory(void) {
  * write_pidfile
  *--------------------------------------------------------------------------*/
 /** Write process ID to PID file. */
-static void write_pidfile(void) {
+static int write_pidfile(void) {
   char buff[20];
+  int len, written;
 
-  if (thisServer.pid_fd >= 0) {
-    memset(buff, 0, sizeof(buff));
-    sprintf(buff, "%5d\n", (int)getpid());
-    if (write(thisServer.pid_fd, buff, strlen(buff)) == -1)
-      Debug((DEBUG_NOTICE, "Error writing to pid file %s: %m",
-	     feature_str(FEAT_PPATH)));
-    return;
+#ifdef _WIN32
+  {
+    int error = _chsize_s(thisServer.pid_fd, 0);
+    if (error) {
+      errno = error;
+      return 1;
+    }
   }
-  Debug((DEBUG_NOTICE, "Error opening pid file %s: %m",
-	 feature_str(FEAT_PPATH)));
+#else
+  if (ftruncate(thisServer.pid_fd, 0) != 0)
+    return 1;
+#endif
+  len = snprintf(buff, sizeof(buff), "%5d\n", (int)getpid());
+  written = write(thisServer.pid_fd, buff, len);
+  if (written != len) {
+    if (written >= 0)
+      errno = EIO;
+    return 1;
+  }
+  return 0;
 }
 
 /** Try to create the PID file.
@@ -504,7 +532,11 @@ static void check_pings(struct Event* ev) {
  * @param[in,out] argv Command-lne arguments.
  */
 static void parse_command_line(int argc, char** argv) {
+#ifdef _WIN32
+  const char *options = "d:f:h:nktvx:c:W";
+#else
   const char *options = "d:f:h:nktvx:c:";
+#endif
   int opt;
 
   if (thisServer.euid != thisServer.uid)
@@ -519,6 +551,9 @@ static void parse_command_line(int argc, char** argv) {
     case 'c':  dbg_client = optarg;                    break;
     case 'n':
     case 't':  thisServer.bootopt |= BOOT_TTY;         break;
+#ifdef _WIN32
+    case 'W':  thisServer.bootopt |= BOOT_WIN_CHILD;   break;
+#endif
     case 'd':  dpath      = optarg;                    break;
     case 'f':  configfile = optarg;                    break;
     case 'h':  ircd_strncpy(cli_name(&me), optarg, HOSTLEN); break;
@@ -580,10 +615,31 @@ static void parse_command_line(int argc, char** argv) {
  */
 static void daemon_init(int no_fork) {
 #ifdef _WIN32
-  /* There is no fork(); the server always stays in the foreground. Run it as
-   * a service wrapper or from a hidden window to detach it. */
-  (void)no_fork;
-  return;
+  char **args;
+  int i;
+  DWORD error;
+
+  if (no_fork || (thisServer.bootopt & BOOT_WIN_CHILD))
+    return;
+
+  args = malloc((thisServer.argc + 2) * sizeof(*args));
+  if (!args) {
+    fprintf(stderr, "Unable to start detached server: out of memory\n");
+    exit(2);
+  }
+  args[0] = thisServer.argv[0];
+  args[1] = "-W";
+  for (i = 1; i <= thisServer.argc; i++)
+    args[i + 1] = thisServer.argv[i];
+  if (!win_spawn_server(spath, args, initial_directory, 1)) {
+    error = GetLastError();
+    free(args);
+    fprintf(stderr, "Unable to start detached server (Windows error %lu)\n",
+            (unsigned long)error);
+    exit(2);
+  }
+  free(args);
+  exit(0);
 #else
   if (no_fork)
     return;
@@ -674,12 +730,23 @@ static int set_userid_if_needed(void) {
  */
 int main(int argc, char **argv) {
 #ifdef _WIN32
-  static char exe_path[MAX_PATH];
+  static char exe_path[32768];
+  DWORD length;
 
   win_compat_init();
-  if (GetModuleFileNameA(NULL, exe_path, sizeof(exe_path)) > 0 &&
-      GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-    spath = exe_path;
+  length = GetModuleFileNameA(NULL, exe_path, sizeof(exe_path));
+  if (!length || length >= sizeof(exe_path)) {
+    fprintf(stderr, "Unable to determine executable path (Windows error %lu)\n",
+            (unsigned long)GetLastError());
+    return 2;
+  }
+  spath = exe_path;
+  length = GetCurrentDirectoryA(sizeof(initial_directory), initial_directory);
+  if (!length || length >= sizeof(initial_directory)) {
+    fprintf(stderr, "Unable to determine working directory (Windows error %lu)\n",
+            (unsigned long)GetLastError());
+    return 2;
+  }
 #endif
   CurrentTime = time(NULL);
 
@@ -727,7 +794,7 @@ int main(int argc, char **argv) {
    */
   daemon_init(thisServer.bootopt & BOOT_TTY);
 
-#ifdef DEBUGMODE
+#if defined(DEBUGMODE) && !defined(_WIN32)
   /* Must reserve fd 2... */
   if (debuglevel >= 0 && !(thisServer.bootopt & BOOT_TTY)) {
     int fd;
@@ -786,7 +853,12 @@ int main(int argc, char **argv) {
 
   debug_init(thisServer.bootopt & BOOT_TTY);
   if (check_pid()) {
-    Debug((DEBUG_FATAL, "Failed to acquire PID file lock after fork"));
+    int error = errno;
+    log_write(LS_SYSTEM, L_CRIT, 0, "Failed to lock PID file %s: %s",
+              feature_str(FEAT_PPATH), strerror(error));
+    if (thisServer.bootopt & BOOT_TTY)
+      fprintf(stderr, "Failed to lock PID file %s: %s\n",
+              feature_str(FEAT_PPATH), strerror(error));
     exit(2);
   }
 
@@ -828,7 +900,15 @@ int main(int argc, char **argv) {
    */
   compute_secure_path_groups();
 
-  write_pidfile();
+  if (write_pidfile()) {
+    int error = errno;
+    log_write(LS_SYSTEM, L_CRIT, 0, "Failed to write PID file %s: %s",
+              feature_str(FEAT_PPATH), strerror(error));
+    if (thisServer.bootopt & BOOT_TTY)
+      fprintf(stderr, "Failed to write PID file %s: %s\n",
+              feature_str(FEAT_PPATH), strerror(error));
+    return 2;
+  }
   init_counters();
 
   Debug((DEBUG_NOTICE, "Server ready..."));

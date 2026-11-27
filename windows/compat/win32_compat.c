@@ -511,25 +511,47 @@ static HANDLE std_handle_for(int fd)
   return (HANDLE)_get_osfhandle(fd);
 }
 
-pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err)
+static int spawn_errno(DWORD error)
 {
-  STARTUPINFOEXA si;
-  PROCESS_INFORMATION pi;
-  SIZE_T attr_size = 0;
-  HANDLE inherit[3];
-  DWORD n_inherit = 0, flags = 0;
-  BOOL redirect = (fd_in >= 0 || fd_out >= 0 || fd_err >= 0);
+  switch (error) {
+  case ERROR_FILE_NOT_FOUND:
+  case ERROR_PATH_NOT_FOUND: return ENOENT;
+  case ERROR_ACCESS_DENIED: return EACCES;
+  case ERROR_INVALID_HANDLE: return EBADF;
+  case ERROR_INVALID_PARAMETER: return EINVAL;
+  case ERROR_NOT_ENOUGH_MEMORY:
+  case ERROR_OUTOFMEMORY: return ENOMEM;
+  default: return EIO;
+  }
+}
+
+static void restore_handle_flags(HANDLE *handles, DWORD *flags, DWORD count)
+{
+  DWORD i;
+  for (i = 0; i < count; i++) {
+    if (!SetHandleInformation(handles[i], HANDLE_FLAG_INHERIT,
+                              flags[i] & HANDLE_FLAG_INHERIT)) {
+      char message[128];
+      snprintf(message, sizeof(message),
+               "Failed to restore process handle flags (Windows error %lu)\n",
+               (unsigned long)GetLastError());
+      fputs(message, stderr);
+      OutputDebugStringA(message);
+    }
+  }
+}
+
+static char *build_command_line(char *const argv[])
+{
   char *cmdline, *p;
   size_t len = 1;
-  int i, slot = -1;
-  HANDLE waiter;
+  int i;
 
-  (void)path; /* argv[0] is resolved by CreateProcess like execvp() would */
   for (i = 0; argv[i]; i++)
     len += strlen(argv[i]) * 2 + 3;
   cmdline = (char *)malloc(len);
   if (!cmdline)
-    return -1;
+    return NULL;
   p = cmdline;
   for (i = 0; argv[i]; i++) {
     if (i)
@@ -537,6 +559,54 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
     p = quote_arg(argv[i], p);
   }
   *p = '\0';
+  return cmdline;
+}
+
+int win_spawn_server(const char *path, char *const argv[], const char *directory, int detached)
+{
+  STARTUPINFOA si;
+  PROCESS_INFORMATION pi;
+  char *cmdline = build_command_line(argv);
+  BOOL created;
+  DWORD error;
+
+  if (!cmdline) {
+    SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    return 0;
+  }
+  memset(&si, 0, sizeof(si));
+  memset(&pi, 0, sizeof(pi));
+  si.cb = sizeof(si);
+  created = CreateProcessA(path, cmdline, NULL, NULL, FALSE,
+                           detached ? DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP : 0,
+                           NULL, directory, &si, &pi);
+  error = created ? ERROR_SUCCESS : GetLastError();
+  free(cmdline);
+  if (!created) {
+    SetLastError(error);
+    return 0;
+  }
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return 1;
+}
+
+pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err)
+{
+  STARTUPINFOEXA si;
+  PROCESS_INFORMATION pi;
+  SIZE_T attr_size = 0;
+  HANDLE inherit[3];
+  DWORD inherit_flags[3], n_inherit = 0, marked = 0, flags = 0, error;
+  BOOL redirect = (fd_in >= 0 || fd_out >= 0 || fd_err >= 0);
+  char *cmdline;
+  int i, slot = -1;
+  HANDLE waiter;
+
+  (void)path; /* argv[0] is resolved by CreateProcess like execvp() would */
+  cmdline = build_command_line(argv);
+  if (!cmdline)
+    return -1;
 
   memset(&si, 0, sizeof(si));
   memset(&pi, 0, sizeof(pi));
@@ -551,10 +621,22 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
     if (fd_out >= 0) std_out = std_handle_for(fd_out);
     if (fd_err >= 0) std_err = std_handle_for(fd_err);
     inherit[n_inherit++] = std_in;
-    inherit[n_inherit++] = std_out;
-    inherit[n_inherit++] = std_err;
-    for (i = 0; i < 3; i++)
-      SetHandleInformation(inherit[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    if (std_out != std_in)
+      inherit[n_inherit++] = std_out;
+    if (std_err != std_in && std_err != std_out)
+      inherit[n_inherit++] = std_err;
+    for (i = 0; i < (int)n_inherit; i++) {
+      if (!GetHandleInformation(inherit[i], &inherit_flags[i]) ||
+          !SetHandleInformation(inherit[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) {
+        error = GetLastError();
+        restore_handle_flags(inherit, inherit_flags, marked);
+        free(cmdline);
+        errno = spawn_errno(error);
+        SetLastError(error);
+        return -1;
+      }
+      marked++;
+    }
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.StartupInfo.hStdInput = std_in;
     si.StartupInfo.hStdOutput = std_out;
@@ -562,14 +644,32 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
 
     InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
     si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)malloc(attr_size);
-    if (!si.lpAttributeList ||
-        !InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size) ||
-        !UpdateProcThreadAttribute(si.lpAttributeList, 0,
-                                   PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                   inherit, n_inherit * sizeof(HANDLE), NULL, NULL)) {
-      free(si.lpAttributeList);
+    if (!si.lpAttributeList) {
+      restore_handle_flags(inherit, inherit_flags, marked);
       free(cmdline);
       errno = ENOMEM;
+      SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+      return -1;
+    }
+    if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attr_size)) {
+      error = GetLastError();
+      free(si.lpAttributeList);
+      restore_handle_flags(inherit, inherit_flags, marked);
+      free(cmdline);
+      errno = spawn_errno(error);
+      SetLastError(error);
+      return -1;
+    }
+    if (!UpdateProcThreadAttribute(si.lpAttributeList, 0,
+                                   PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                   inherit, n_inherit * sizeof(HANDLE), NULL, NULL)) {
+      error = GetLastError();
+      DeleteProcThreadAttributeList(si.lpAttributeList);
+      free(si.lpAttributeList);
+      restore_handle_flags(inherit, inherit_flags, marked);
+      free(cmdline);
+      errno = spawn_errno(error);
+      SetLastError(error);
       return -1;
     }
     flags |= EXTENDED_STARTUPINFO_PRESENT;
@@ -577,19 +677,21 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
 
   if (!CreateProcessA(NULL, cmdline, NULL, NULL, redirect ? TRUE : FALSE, flags,
                       NULL, NULL, &si.StartupInfo, &pi)) {
+    error = GetLastError();
     if (redirect) {
       DeleteProcThreadAttributeList(si.lpAttributeList);
       free(si.lpAttributeList);
+      restore_handle_flags(inherit, inherit_flags, marked);
     }
     free(cmdline);
-    errno = ENOENT;
+    errno = spawn_errno(error);
+    SetLastError(error);
     return -1;
   }
   if (redirect) {
     DeleteProcThreadAttributeList(si.lpAttributeList);
     free(si.lpAttributeList);
-    for (i = 0; i < 3; i++)
-      SetHandleInformation(inherit[i], HANDLE_FLAG_INHERIT, 0);
+    restore_handle_flags(inherit, inherit_flags, marked);
   }
   free(cmdline);
   CloseHandle(pi.hThread);

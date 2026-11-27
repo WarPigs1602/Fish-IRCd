@@ -18,32 +18,41 @@ sudo apt-get install build-essential cmake bison libssl-dev
 
 ## Configure and build
 
-From the repository root, configure the POSIX build with your preferred
-installation prefix and TLS backend, then compile and run the unit tests:
+From the repository root, configure with your preferred TLS backend, then
+compile and run the unit tests. The default installation prefix is `$HOME`:
 
 ```sh
-cmake --preset posix -DCMAKE_INSTALL_PREFIX="$HOME" -DFISH_TLS_BACKEND=OPENSSL
-cmake --build --preset posix-release --parallel
-ctest --preset posix-release
+./configure -DFISH_TLS_BACKEND=OPENSSL
+make
+make test
 ```
 
 `FISH_TLS_BACKEND` accepts `AUTO`, `NONE`, `OPENSSL`, `GNUTLS`, or `LIBTLS`.
 `AUTO` prefers OpenSSL, then GnuTLS, then libtls; if none is available, TLS is
-disabled. Install the matching development package before configuring. Other
-build options can be inspected with `cmake -LAH -N build/posix`.
+disabled. Install the matching development package before configuring.
+
+The wrappers require a POSIX shell and use `build/configure`. Pass
+`--prefix=DIR` (or `--prefix DIR`) to configure a different installation
+prefix, and pass other build options directly to `./configure`. `make check`
+also runs the tests, and `make clean` cleans the build. Multi-configuration
+generators use the Release configuration. CMake and the build requirements
+above are still needed. Existing build caches retain their compiled-in paths;
+when changing the prefix, reset `FISH_DPATH` and `FISH_SPATH` with
+`-U FISH_DPATH -U FISH_SPATH` or set them explicitly, then rebuild.
 
 ## Install and configure
 
 Install the server and its sample configuration:
 
 ```sh
-cmake --install build/posix
+make install
 ```
 
 With the commands above, the server is installed as `$HOME/bin/ircd`, and the
 data directory is `$HOME/lib`. The sample configuration is installed at
 `$HOME/lib/example.conf`. Copy it to the default configuration filename and
-edit it for your server:
+edit it for your server. Do not overwrite an existing configuration you want
+to keep:
 
 ```sh
 cp "$HOME/lib/example.conf" "$HOME/lib/ircd.conf"
@@ -75,8 +84,21 @@ The first command checks the configuration and exits. The second runs the
 server without detaching from the terminal. Omit `-n` to let it detach.
 
 For a system-wide installation, configure with an appropriate prefix (for
-example `-DCMAKE_INSTALL_PREFIX=/usr/local`) and install with the permissions
+example `--prefix=/usr/local`) and install with the permissions
 required for that prefix. `-DFISH_DPATH=dir` sets a different server data
-directory. Additional configuration details are in
+directory. Set the prefix when configuring and rebuild after changing it.
+Additional configuration details are in
 [`doc/example.conf`](doc/example.conf) and the documentation under
 [`doc/`](doc/).
+
+Existing build caches retain their previous paths. To reset them to the
+defaults, reconfigure and rebuild:
+
+```sh
+./configure -U CMAKE_INSTALL_PREFIX -U CMAKE_INSTALL_BINDIR \
+  -U CMAKE_INSTALL_LIBDIR -U FISH_DPATH -U FISH_SPATH
+make
+```
+
+This resets those path settings, including any custom values. Set them
+explicitly instead if you need to keep custom paths.

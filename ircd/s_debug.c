@@ -132,7 +132,11 @@ void debug_init(int use_tty)
 {
 #ifdef  DEBUGMODE
   if (debuglevel >= 0) {
+#ifdef _WIN32
+    printf("isatty = %d\n", isatty(2));
+#else
     printf("isatty = %d ttyname = %s\n", isatty(2), ttyname(2));
+#endif
     log_debug_init(use_tty);
   }
 #endif

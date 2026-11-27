@@ -62,10 +62,16 @@ add_test(NAME umkpasswd_pbkdf2
 # Starts ircd.exe and drives a few IRC sessions over the loopback interface.
 find_program(FISH_POWERSHELL NAMES powershell pwsh)
 if(FISH_POWERSHELL)
+  set(FISH_SMOKE_OPTIONS)
+  if(FISH_ENABLE_DEBUGMODE)
+    list(APPEND FISH_SMOKE_OPTIONS -DebugLogging -DebugLogPath "${FISH_LPATH}")
+  endif()
   add_test(NAME ircd_smoke
     COMMAND "${FISH_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass
             -File "${CMAKE_CURRENT_SOURCE_DIR}/smoke.ps1"
             -Exe "$<TARGET_FILE:ircd>"
             -Generator "$<TARGET_FILE:umkpasswd>"
-            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/smoke")
+            -IAuthHelper "$<TARGET_FILE:compat_t>"
+            -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/smoke"
+            ${FISH_SMOKE_OPTIONS})
 endif()

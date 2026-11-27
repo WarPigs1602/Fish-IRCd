@@ -230,10 +230,15 @@ log_debug_reopen(void)
 
   /* massage the file descriptor to be stderr */
   if (logInfo.dbfile->fd != 2) {
-    int fd;
-    fd = dup2(logInfo.dbfile->fd, 2);
+    if (dup2(logInfo.dbfile->fd, 2) < 0) {
+      int error = errno;
+      log_write(LS_SYSTEM, L_CRIT, 0, "Failed to redirect debug output: %s",
+                strerror(error));
+      fprintf(stderr, "Failed to redirect debug output: %s\n", strerror(error));
+      exit(1);
+    }
     close(logInfo.dbfile->fd);
-    logInfo.dbfile->fd = fd;
+    logInfo.dbfile->fd = 2;
   }
 }
 
