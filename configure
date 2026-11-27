@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+
+if [ ! -f CMakeLists.txt ] || [ ! -f Makefile ]; then
+  echo "Run ./configure from the Fish-IRCd repository root." >&2
+  exit 1
+fi
+
+prefix=
+have_prefix=false
+expect_prefix=false
+for arg do
+  shift
+  if [ "$expect_prefix" = true ]; then
+    prefix=$arg
+    have_prefix=true
+    expect_prefix=false
+    continue
+  fi
+  case "$arg" in
+    --help)
+      echo "Usage: ./configure [--prefix=DIR | --prefix DIR] [CMake options...]"
+      echo "Configures build/configure; then run make, make test, or make install."
+      exit 0
+      ;;
+    --prefix) expect_prefix=true ;;
+    --prefix=*) prefix=${arg#--prefix=}; have_prefix=true ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+
+if [ "$expect_prefix" = true ]; then
+  echo "configure: --prefix requires a directory" >&2
+  exit 1
+fi
+if [ "$have_prefix" = true ]; then
+  if [ -z "$prefix" ]; then
+    echo "configure: --prefix requires a nonempty directory" >&2
+    exit 1
+  fi
+  set -- "$@" "-DCMAKE_INSTALL_PREFIX=$prefix"
+fi
+
+cmake -S . -B build/configure "$@"
