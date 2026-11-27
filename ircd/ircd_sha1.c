@@ -23,7 +23,7 @@ typedef union {
 
 #define rol(value, bits) (((value) << (bits)) | ((value) >> (32 - (bits))))
 
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
 # define blk0(i) (block->l[i] = (rol(block->l[i], 24) & 0xFF00FF00) \
                   | (rol(block->l[i], 8) & 0x00FF00FF))
 #else
@@ -98,12 +98,13 @@ void SHA1Update(SHA1_CTX *context, const unsigned char *data, size_t len)
 
   j = context->count[0];
   if ((context->count[0] += (unsigned int)(len << 3)) < j)
-    context->count[1] += (unsigned int)((len >> 29) + 1);
+    ++context->count[1];
+  context->count[1] += (unsigned int)(len >> 29);
   j = (j >> 3) & 63;
-  if ((j + len) > 63) {
+  if (len >= 64 - j) {
     memcpy(&context->buffer[j], data, i = 64 - j);
     SHA1Transform(context->state, context->buffer);
-    for (; i + 63 < len; i += 64)
+    for (; len - i >= 64; i += 64)
       SHA1Transform(context->state, &data[i]);
     j = 0;
   } else {
@@ -114,16 +115,16 @@ void SHA1Update(SHA1_CTX *context, const unsigned char *data, size_t len)
 
 void SHA1Final(unsigned char digest[SHA1_DIGEST_LENGTH], SHA1_CTX *context)
 {
+  static const unsigned char padding[64] = { 0x80 };
   unsigned char finalcount[8];
+  size_t used = (context->count[0] >> 3) & 63;
   int i;
 
   for (i = 0; i < 8; ++i)
     finalcount[i] = (unsigned char)((context->count[(i >= 4 ? 0 : 1)]
                                    >> ((3 - (i & 3)) * 8)) & 255);
 
-  SHA1Update(context, (const unsigned char *)"\200", 1);
-  while ((context->count[0] & 504) != 448)
-    SHA1Update(context, (const unsigned char *)"\0", 1);
+  SHA1Update(context, padding, used < 56 ? 56 - used : 120 - used);
   SHA1Update(context, finalcount, 8);
 
   for (i = 0; i < SHA1_DIGEST_LENGTH; ++i)

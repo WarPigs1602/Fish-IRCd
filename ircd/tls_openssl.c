@@ -46,17 +46,17 @@
 #include <stdarg.h>
 #include <string.h> /* strerror() */
 #include <sys/uio.h> /* IOV_MAX */
-#include <unistd.h> /* write() on failure of ssl_accept() */
 
 #ifdef _WIN32
 /* OpenSSL reports socket failures through WSAGetLastError(); map them onto
- * errno wherever this file reads it. */
-static int tls_win_errno(void)
+ * errno before reporting them. */
+static int tls_socket_errno(void)
 {
   win_set_errno_from_wsa();
   return errno;
 }
-# define errno tls_win_errno()
+#else
+# define tls_socket_errno() (errno)
 #endif
 /** Fill \a reason (if non-NULL) with a formatted TLS failure description. */
 static void tls_reason(char *reason, size_t reasonlen, const char *fmt, ...)
@@ -754,9 +754,6 @@ int ircd_tls_negotiate(struct Client *cptr, char *reason, size_t reasonlen)
   unsigned int len;
   int res;
   unsigned char buf[EVP_MAX_MD_SIZE];
-  const char* const err_certreq   = "ERROR :TLS certificate required\r\n";
-  const char* const err_certrej   = "ERROR :TLS certificate rejected\r\n";
-  const char* const err_handshake = "ERROR :TLS handshake failed\r\n";
 
   if (reason && reasonlen)
     reason[0] = '\0';
@@ -795,7 +792,6 @@ int ircd_tls_negotiate(struct Client *cptr, char *reason, size_t reasonlen)
              cptr));
       tls_reason(reason, reasonlen,
                  "no peer certificate presented (certificate required)");
-      write(cli_fd(cptr), err_certreq, strlen(err_certreq));
       return -1;
     }
 
@@ -812,7 +808,6 @@ int ircd_tls_negotiate(struct Client *cptr, char *reason, size_t reasonlen)
                    X509_verify_cert_error_string(vr));
         if (cert)
           X509_free(cert);
-        write(cli_fd(cptr), err_certrej, strlen(err_certrej));
         return -1;
       }
     }
@@ -852,7 +847,7 @@ int ircd_tls_negotiate(struct Client *cptr, char *reason, size_t reasonlen)
   }
 
   {
-    int orig_errno = errno;
+    int orig_errno = tls_socket_errno();
     int sslerr = SSL_get_error(tls, res);
     long vr = SSL_get_verify_result(tls);
     unsigned long queued = ERR_peek_last_error(); /* before ssl_handle_error drains */
@@ -873,7 +868,6 @@ int ircd_tls_negotiate(struct Client *cptr, char *reason, size_t reasonlen)
         tls_reason(reason, reasonlen, "%s", strerror(orig_errno));
       else
         tls_reason(reason, reasonlen, "handshake error");
-      write(cli_fd(cptr), err_handshake, strlen(err_handshake));
       return -1;
     }
     /* ssl_result == IO_BLOCKED - handshake still in progress */
@@ -898,7 +892,7 @@ IOResult ircd_tls_recv(struct Client *cptr, char *buf,
     return IO_SUCCESS;
   }
 
-  orig_errno = errno;
+  orig_errno = tls_socket_errno();
   *count_out = 0;
 
   return ssl_handle_error(cptr, tls, res, orig_errno);
@@ -938,7 +932,7 @@ IOResult ircd_tls_sendv(struct Client *cptr, struct MsgQ *buf,
       ERR_clear_error();
       res = SSL_write(tls, con->con_rexmit, (int)con->con_rexmit_len);
       if (res <= 0) {
-        orig_errno = errno;
+        orig_errno = tls_socket_errno();
         io = ssl_handle_error(cptr, tls, res, orig_errno);
         if (io == IO_FAILURE)
           *count_out = 0;
@@ -976,7 +970,7 @@ IOResult ircd_tls_sendv(struct Client *cptr, struct MsgQ *buf,
           ERR_clear_error();
           res = SSL_write(tls, con->con_rexmit, (int)con->con_rexmit_len);
           if (res <= 0) {
-            orig_errno = errno;
+            orig_errno = tls_socket_errno();
             io = ssl_handle_error(cptr, tls, res, orig_errno);
             if (io == IO_FAILURE)
               *count_out = 0;
@@ -996,7 +990,7 @@ IOResult ircd_tls_sendv(struct Client *cptr, struct MsgQ *buf,
     }
 
     /* SSL_write failed before any bytes of this iov were accepted. */
-    orig_errno = errno;
+    orig_errno = tls_socket_errno();
     con->con_rexmit = iov[ii].iov_base;
     con->con_rexmit_len = iov[ii].iov_len;
     io = ssl_handle_error(cptr, tls, res, orig_errno);

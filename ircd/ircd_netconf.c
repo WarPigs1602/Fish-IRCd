@@ -208,6 +208,7 @@ const char *config_get(const char *key)
   return entry ? entry->value : NULL;
 }
 
+#ifdef DEBUGMODE
 /** Count the number of configuration entries
  * @return Number of configuration entries
  */
@@ -221,6 +222,7 @@ static int config_count(void)
 
   return count;
 }
+#endif
 
 /** Register a callback for configuration changes
  * @param[in] key_prefix Key prefix to match (e.g., "sasl.")

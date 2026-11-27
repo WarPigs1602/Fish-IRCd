@@ -539,8 +539,10 @@ static void parse_command_line(int argc, char** argv) {
 #endif
   int opt;
 
-  if (thisServer.euid != thisServer.uid)
-    setuid(thisServer.uid);
+  if (thisServer.euid != thisServer.uid && setuid(thisServer.uid) != 0) {
+    fprintf(stderr, "Unable to drop privileges: %s\n", strerror(errno));
+    exit(2);
+  }
 
   /* Do we really need to sanity check the non-NULLness of optarg?  That's
    * getopt()'s job...  Removing those... -zs

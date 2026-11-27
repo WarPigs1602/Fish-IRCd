@@ -32,6 +32,9 @@ fish_add_posix_test(ircd_string_t SOURCES
   ${FISH_TEST_DIR}/ircd_string_t.c ${FISH_TEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_string.c)
 
+fish_add_posix_test(ircd_sha1_t SOURCES
+  ${FISH_TEST_DIR}/ircd_sha1_t.c ${FISH_IRCD_DIR}/ircd_sha1.c)
+
 fish_add_posix_test(msgq_excise_t SOURCES
   ${FISH_TEST_DIR}/msgq_excise_t.c ${FISH_TEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/msgq.c ${FISH_IRCD_DIR}/ircd_snprintf.c

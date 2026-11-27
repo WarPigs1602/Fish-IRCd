@@ -164,7 +164,7 @@ static int list_length(struct SLink *lp)
 static void
 set_ban_mask(struct Ban *ban, const char *banstr)
 {
-  char *sep;
+  const char *sep;
   assert(banstr != NULL);
   ircd_strncpy(ban->banstr, banstr, sizeof(ban->banstr) - 1);
   sep = strrchr(banstr, '@');

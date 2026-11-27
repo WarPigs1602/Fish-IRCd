@@ -30,6 +30,9 @@ fish_add_test(ircd_string_t SOURCES
   ${FISH_UTEST_DIR}/ircd_string_t.c ${FISH_UTEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_string.c)
 
+fish_add_test(ircd_sha1_t SOURCES
+  ${FISH_UTEST_DIR}/ircd_sha1_t.c ${FISH_IRCD_DIR}/ircd_sha1.c)
+
 fish_add_test(ircd_in_addr_t SOURCES
   ${FISH_UTEST_DIR}/ircd_in_addr_t.c ${FISH_UTEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_alloc.c ${FISH_IRCD_DIR}/ircd_string.c

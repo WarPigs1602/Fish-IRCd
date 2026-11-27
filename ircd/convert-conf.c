@@ -100,7 +100,25 @@ static void simple_line(const char *block, const char **names, const char *extra
     fputs("};\n", stdout);
 }
 
-#define dupstring(TARGET, SOURCE) do { free(TARGET); if (SOURCE) { size_t len = strlen(SOURCE) + 1; (TARGET) = malloc(len); memcpy((TARGET), (SOURCE), len); } else (TARGET) = 0; } while(0)
+static void replace_string(char **target, const char *source)
+{
+    size_t len;
+    char *copy = NULL;
+
+    if (source) {
+        len = strlen(source) + 1;
+        copy = malloc(len);
+        if (!copy) {
+            fputs("Out of memory\n", stderr);
+            exit(EXIT_FAILURE);
+        }
+        memcpy(copy, source, len);
+    }
+    free(*target);
+    *target = copy;
+}
+
+#define dupstring(TARGET, SOURCE) replace_string(&(TARGET), (SOURCE))
 
 /*** MANAGING LISTS OF STRINGS ***/
 
@@ -541,7 +559,7 @@ static void do_uworld(void)
         fprintf(stdout, "Jupe { nick = \"%s\"; };\n", fields[1]);
 }
 
-static void emit_client(const char *mask, const char *passwd, const char *class, long maxlinks, int is_ip)
+static void emit_client(char *mask, const char *passwd, const char *class, long maxlinks, int is_ip)
 {
     char *delim;
     size_t len;

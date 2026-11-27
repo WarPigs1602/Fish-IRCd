@@ -1248,8 +1248,8 @@ int set_hostmask(struct Client *cptr, char *hostmask, char *password)
         ircd_snprintf(0, cli_user(cptr)->host, HOSTLEN, "%s.%s",
           cli_user(cptr)->account, feature_str(FEAT_HIDDEN_HOST));
       else
-        strncpy(cli_user(cptr)->host, cli_user(cptr)->realhost, HOSTLEN);
-      strncpy(cli_user(cptr)->username, cli_user(cptr)->realusername, USERLEN);
+        ircd_strncpy(cli_user(cptr)->host, cli_user(cptr)->realhost, HOSTLEN);
+      ircd_strncpy(cli_user(cptr)->username, cli_user(cptr)->realusername, USERLEN);
       /* log it */
       if (MyConnect(cptr))
         log_write(LS_SETHOST, L_INFO, LOG_NOSNOTICE,

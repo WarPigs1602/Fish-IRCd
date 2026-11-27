@@ -739,7 +739,7 @@ int
 irc_ns_name_pton(const char *src, unsigned char *dst, size_t dstsiz)
 {
   unsigned char *label, *bp, *eom;
-  char *cp;
+  const char *cp;
   int c, n, escaped, e = 0;
 
   escaped = 0;

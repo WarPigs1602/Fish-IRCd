@@ -365,7 +365,9 @@ sline_stats(struct Client *sptr, const struct StatDesc *sd,
 {
   struct Sline *sline;
   char type_str[32];
+#ifdef DEBUGMODE
   int count = 0;
+#endif
 
   for (sline = GlobalSlineList; sline; sline = sline->sl_next) {
     if (!(sline->sl_flags & SLINE_ACTIVE)) {
@@ -382,7 +384,9 @@ sline_stats(struct Client *sptr, const struct StatDesc *sd,
     send_reply(sptr, RPL_STATSSLINE, 
 	       sline->sl_lastmod, sline->sl_expire, sline->sl_count, type_str,
          sline->sl_pattern);
+#ifdef DEBUGMODE
     count++;
+#endif
   }
   
   send_reply(sptr, SND_EXPLICIT | RPL_STATSSLINE,
@@ -633,22 +637,17 @@ sline_notify_spamfilter(struct HoldQueueEntry *entry)
   assert(entry->target.recipient || entry->target.channel);
   assert(entry->msgtype == SLINE_PRIVATE || entry->msgtype == SLINE_CHANNEL);
 
-  struct Client *acptr;
-  const char *target_name;
-  
   if (!entry || !entry->sender)
     return 0;
 
-  /* Get target name based on message type (used only for debug logging) */
-  if (entry->msgtype == SLINE_PRIVATE && entry->target.recipient)
-    target_name = cli_name(entry->target.recipient);
-  else if (entry->msgtype == SLINE_CHANNEL && entry->target.channel)
-    target_name = entry->target.channel->chname;
-  else
+  if (!((entry->msgtype == SLINE_PRIVATE && entry->target.recipient) ||
+        (entry->msgtype == SLINE_CHANNEL && entry->target.channel)))
     return 0;
 
   Debug((DEBUG_DEBUG, "sline_notify_spamfilter: notifying about token %u from %s to %s", 
-         entry->token, cli_name(entry->sender), target_name));
+         entry->token, cli_name(entry->sender),
+         entry->msgtype == SLINE_PRIVATE ? cli_name(entry->target.recipient) :
+         entry->target.channel->chname));
 
   struct Client *serv = FindServer(netconf_str(NETCONF_SLINE_SERVER));
   if (!serv) {

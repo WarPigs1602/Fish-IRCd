@@ -303,7 +303,7 @@ static int token_compare(const void *key, const void *ptok)
 
 static int find_token(char *token)
 {
-  struct lexer_token *tok;
+  const struct lexer_token *tok;
   tok = bsearch(token, tokens, ntokens, sizeof(tokens[0]), token_compare);
   return tok ? tok->value : 0;
 }

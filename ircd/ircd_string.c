@@ -545,8 +545,8 @@ ircd_aton_ip4(const char *input, unsigned int *output, unsigned char *pbits)
 int
 ipmask_parse(const char *input, struct irc_in_addr *ip, unsigned char *pbits)
 {
-  char *colon_char;
-  char *dot;
+  const char *colon_char;
+  const char *dot;
 
   assert(ip);
   assert(input);

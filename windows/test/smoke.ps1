@@ -82,6 +82,8 @@ try {
 
   $a.W.WriteLine('JOIN #smoke'); $b.W.WriteLine('JOIN #smoke')
   Check ((Read-Until $b ' 366 ') -match ' 366 ') 'JOIN / NAMES'
+  $a.W.WriteLine('LIST #smoke*,#smoke')
+  Check ((Read-Until $a ' 323 ') -match ' 322 .* #smoke ') 'LIST wildcard followed by channel'
   Start-Sleep -Milliseconds 300
   $a.W.WriteLine('PRIVMSG #smoke :hello from alice')
   Check ((Read-Until $b 'hello from alice') -match 'PRIVMSG #smoke :hello from alice') 'channel message'

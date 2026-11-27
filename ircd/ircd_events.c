@@ -32,6 +32,7 @@
 #include "s_debug.h"
 
 /* #include <assert.h> -- Now using assert in ircd_log.h */
+#include <errno.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -288,13 +289,23 @@ timer_enqueue(struct Timer* timer)
 static void
 signal_handler(int sig)
 {
+  int saved_errno = errno;
   unsigned char c;
-
-  assert(sigInfo.fd >= 0);
+  ssize_t result;
 
   c = (unsigned char) sig; /* only write 1 byte to identify sig */
 
-  write(sigInfo.fd, &c, 1);
+  do {
+    result = write(sigInfo.fd, &c, 1);
+  } while (result < 0 && errno == EINTR);
+  if (result != 1) {
+    static const char message[] = "Failed to write signal notification\n";
+    result = write(STDERR_FILENO, message, sizeof(message) - 1);
+    if (result != (ssize_t)(sizeof(message) - 1))
+      _exit(9);
+    _exit(8);
+  }
+  errno = saved_errno;
 }
 
 /** Callback for signal "socket" (really pipe) events.

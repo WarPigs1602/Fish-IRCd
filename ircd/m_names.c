@@ -125,6 +125,11 @@ void do_names(struct Client* sptr, struct Channel* chptr, int filter)
   assert(sptr);
   assert((filter&NAMES_ALL) != (filter&NAMES_VIS));
 
+  if (!chptr) {
+    log_write(LS_SYSTEM, L_ERROR, 0, "Cannot list names for a null channel");
+    return;
+  }
+
   /* Tag Pub/Secret channels accordingly. */
 
   strcpy(buf, "* ");

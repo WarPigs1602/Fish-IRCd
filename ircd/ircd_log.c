@@ -423,11 +423,10 @@ log_vwrite(enum LogSys subsys, enum LogLevel severity, unsigned int flags,
   vd.vd_format = fmt;
   va_copy(vd.vd_args, vl);
 
-  /* save the length for writev */
   /* Log format: "SYSTEM [SEVERITY]: log message" */
-  vector[1].iov_len =
-    ircd_snprintf(0, buf, sizeof(buf), "%s [%s]: %v", desc->name,
-		  ldata->string, &vd);
+  ircd_snprintf(0, buf, sizeof(buf), "%s [%s]: %v", desc->name,
+                ldata->string, &vd);
+  vector[1].iov_len = strlen(buf);
   va_end(vd.vd_args);
 
   /* if we have something to write to... */
@@ -435,11 +434,11 @@ log_vwrite(enum LogSys subsys, enum LogLevel severity, unsigned int flags,
     curtime = TStime();
     tstamp = localtime(&curtime); /* build the timestamp */
 
-    vector[0].iov_len =
-      ircd_snprintf(0, timebuf, sizeof(timebuf), "[%d-%d-%d %d:%02d:%02d] ",
-		    tstamp->tm_year + 1900, tstamp->tm_mon + 1,
-		    tstamp->tm_mday, tstamp->tm_hour, tstamp->tm_min,
-		    tstamp->tm_sec);
+    ircd_snprintf(0, timebuf, sizeof(timebuf), "[%d-%d-%d %d:%02d:%02d] ",
+                  tstamp->tm_year + 1900, tstamp->tm_mon + 1,
+                  tstamp->tm_mday, tstamp->tm_hour, tstamp->tm_min,
+                  tstamp->tm_sec);
+    vector[0].iov_len = strlen(timebuf);
 
     /* set up the remaining parts of the writev vector... */
     vector[0].iov_base = timebuf;
@@ -448,8 +447,27 @@ log_vwrite(enum LogSys subsys, enum LogLevel severity, unsigned int flags,
     vector[2].iov_base = (void*) "\n"; /* terminate lines with a \n */
     vector[2].iov_len = 1;
 
-    /* write it out to the log file */
-    writev(desc->file->fd, vector, 3);
+    {
+      int first = 0;
+      while (first < 3) {
+        ssize_t written = writev(desc->file->fd, vector + first, 3 - first);
+        if (written < 0 && errno == EINTR)
+          continue;
+        if (written <= 0) {
+          int error = written < 0 ? errno : EIO;
+          syslog(LOG_ERR, "Failed to write log file: %s", strerror(error));
+          break;
+        }
+        while (first < 3 && (size_t)written >= vector[first].iov_len) {
+          written -= vector[first].iov_len;
+          ++first;
+        }
+        if (first < 3 && written > 0) {
+          vector[first].iov_base = (char *)vector[first].iov_base + written;
+          vector[first].iov_len -= written;
+        }
+      }
+    }
   }
 
   /* oh yeah, syslog it too... */

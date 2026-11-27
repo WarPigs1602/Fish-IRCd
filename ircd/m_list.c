@@ -188,7 +188,7 @@ param_parse(struct Client *sptr, const char *param, struct ListingArgs *args,
   int is_time = 0;
   char dir;
   unsigned int val;
-  char *tmp1, *tmp2;
+  const char *tmp1, *tmp2;
 
   assert(0 != args);
 
@@ -304,16 +304,18 @@ param_parse(struct Client *sptr, const char *param, struct ListingArgs *args,
         if (tmp2 && (!tmp1 || (tmp2 < tmp1)))
           tmp1 = tmp2;
         
-        if (tmp1)
-          *tmp1++ = 0;
-
-        ircd_strncpy(args->wildcard, param, CHANNELLEN-1);
-        args->wildcard[CHANNELLEN-1] = 0;
+        {
+          size_t len = tmp1 ? (size_t)(tmp1 - param) : strlen(param);
+          if (len >= sizeof(args->wildcard))
+            len = sizeof(args->wildcard) - 1;
+          memcpy(args->wildcard, param, len);
+          args->wildcard[len] = '\0';
+        }
 
         if (tmp1 == NULL)
           return LPARAM_SUCCESS;
 
-        param = tmp1;
+        param = tmp1 + 1;
         continue;
       }
 

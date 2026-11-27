@@ -553,6 +553,18 @@ int net_close_unregistered_connections(struct Client* source)
  * @param listener Listening socket that received the connection.
  * @param fd File descriptor of new connection.
  */
+static void send_connection_error(int fd, const char *message)
+{
+  unsigned int count;
+  unsigned int length = (unsigned int)strlen(message);
+  IOResult result = os_send_nonb(fd, message, length, &count);
+
+  if (result != IO_SUCCESS || count != length)
+    log_write(LS_SYSTEM, L_WARNING, 0,
+              "Could not send complete connection error to fd %d (%u/%u bytes)",
+              fd, count, length);
+}
+
 void add_connection(struct Listener* listener, int fd) {
   struct irc_sockaddr addr;
   struct Client      *new_client;
@@ -597,7 +609,7 @@ void add_connection(struct Listener* listener, int fd) {
     if (!tls)
     {
       ++ServerStats->is_bad_socket;
-      write(fd, tls_required_message, strlen(tls_required_message));
+      send_connection_error(fd, tls_required_message);
       close(fd);
       return;
     }
@@ -623,7 +635,7 @@ void add_connection(struct Listener* listener, int fd) {
       if (!IPcheck_local_connect(&addr.addr, &next_target))
       {
         ++ServerStats->is_throttled;
-        write(fd, throttle_message, strlen(throttle_message));
+        send_connection_error(fd, throttle_message);
         close(fd);
         return;
       }
@@ -646,7 +658,7 @@ void add_connection(struct Listener* listener, int fd) {
   if (!socket_add(&(cli_socket(new_client)), client_sock_callback,
 		  (void*) cli_connect(new_client), SS_CONNECTED, 0, fd)) {
     ++ServerStats->is_bad_socket;
-    write(fd, register_message, strlen(register_message));
+    send_connection_error(fd, register_message);
     close(fd);
     cli_fd(new_client) = -1;
     return;
