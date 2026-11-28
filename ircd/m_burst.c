@@ -215,7 +215,7 @@ int ms_burst(struct Client *cptr, struct Client *sptr, int parc, char *parv[])
   time_t timestamp;
   struct Membership *member, *nmember;
   struct Ban *lp, **lp_p;
-  unsigned int parse_flags = (MODE_PARSE_FORCE | MODE_PARSE_BURST);
+  uint64_t parse_flags = (MODE_PARSE_FORCE | MODE_PARSE_BURST);
   int param, nickpos = 0, banpos = 0;
   char modestr[BUFSIZE], nickstr[BUFSIZE], banstr[BUFSIZE];
 
@@ -449,7 +449,7 @@ int ms_burst(struct Client *cptr, struct Client *sptr, int parc, char *parv[])
       {
 	struct Client *acptr;
 	char *nicklist = parv[param], *p = 0, *nick, *ptr;
-	int current_mode, member_mode, last_mode, base_mode;
+	chflags_t current_mode, member_mode, last_mode, base_mode;
 	int oplevel = -1;	/* Mark first field with digits: means the same as 'o' (but with level). */
 	int member_oplevel;
 	int last_oplevel = 0;

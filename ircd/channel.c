@@ -550,7 +550,7 @@ static int is_banned(struct Membership* member)
  * @param oplevel The oplevel the user starts with.
  */
 void add_user_to_channel(struct Channel* chptr, struct Client* who,
-                                unsigned int flags, int oplevel)
+                                chflags_t flags, int oplevel)
 {
   assert(0 != chptr);
   assert(0 != who);
@@ -712,7 +712,7 @@ void remove_user_from_all_channels(struct Client* cptr)
 
 /** Description of a channel member prefix, highest rank first. */
 static const struct {
-  unsigned int chfl;
+  chflags_t chfl;
   chmode_t     mode;
   char         letter;
   char         prefix;
@@ -837,7 +837,7 @@ int chan_member_modes(const struct Membership *member, char *buf,
 }
 
 /** Converts a client mode (MODE_CHANOP etc.) to the membership flag. */
-unsigned int mode_to_chfl(chmode_t mode)
+chflags_t mode_to_chfl(chmode_t mode)
 {
   size_t i;
   for (i = 0; i < PREFIX_DEFS; i++)
@@ -1205,7 +1205,7 @@ int compare_member_oplevel(const void *mp1, const void *mp2)
 void send_channel_modes(struct Client *cptr, struct Channel *chptr)
 {
   /* The order in which modes are generated is now mandatory */
-  unsigned int       current_flags[64];
+  chflags_t          current_flags[64];
   int                nflags = 0;
   int                first = 1;
   int                full  = 1;
@@ -1239,7 +1239,7 @@ void send_channel_modes(struct Client *cptr, struct Channel *chptr)
    */
   for (member = chptr->members; member; member = member->next_member)
   {
-    unsigned int key = member->status & CHFL_PREFIX_MASK;
+    chflags_t key = member->status & CHFL_PREFIX_MASK;
     for (i = 0; i < nflags && current_flags[i] != key; i++)
       ;
     if (i == nflags)
@@ -2399,7 +2399,7 @@ modebuf_flush_int(struct ModeBuf *mbuf, int all)
  */
 void
 modebuf_init(struct ModeBuf *mbuf, struct Client *source,
-	     struct Client *connect, struct Channel *chan, unsigned int dest)
+	     struct Client *connect, struct Channel *chan, uint64_t dest)
 {
   int i;
 
@@ -2713,7 +2713,7 @@ struct ParseState {
   struct Membership *member;
   int parc;
   char **parv;
-  unsigned int flags;
+  uint64_t flags;
   unsigned int dir;
   chmode_t done;
   chmode_t add;
@@ -3850,7 +3850,7 @@ static void
 mode_process_clients(struct ParseState *state)
 {
   int i;
-  unsigned int chfl;
+  chflags_t chfl;
   struct Membership *member;
 
   for (i = 0; state->cli_change[i].flag; i++) {
@@ -4051,7 +4051,7 @@ mode_parse_mode(struct ParseState *state, chmode_t *flag_p)
  */
 int
 mode_parse(struct ModeBuf *mbuf, struct Client *cptr, struct Client *sptr,
-	   struct Channel *chptr, int parc, char *parv[], unsigned int flags,
+	   struct Channel *chptr, int parc, char *parv[], uint64_t flags,
 	   struct Membership* member)
 {
   static chmode_t chan_flags[] = {
@@ -4439,7 +4439,7 @@ channel_set_auto_modes(struct Channel *chptr, char *modes,
  * Add a channel to the join buffer
  */
 void
-joinbuf_join(struct JoinBuf *jbuf, struct Channel *chan, unsigned int flags)
+joinbuf_join(struct JoinBuf *jbuf, struct Channel *chan, chflags_t flags)
 {
   unsigned int len;
   int is_local;

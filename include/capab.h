@@ -68,10 +68,10 @@ enum Capab {
 
 /** Client capabilities, bit mask version. */
 enum CapabBits {
-#define _CAP(cap, config, flags, name) CAP_ ## cap = 1u << E_CAP_ ## cap
+#define _CAP(cap, config, flags, name) CAP_ ## cap = 1ULL << E_CAP_ ## cap
   CAPLIST,
 #undef _CAP
-  _CAP_LAST_CAP = 1u << _E_CAP_LAST_CAP
+  _CAP_LAST_CAP = 1ULL << _E_CAP_LAST_CAP
 };
 
 #define CapHas(cs, cap)	(cs & cap)

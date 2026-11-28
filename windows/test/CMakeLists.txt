@@ -26,6 +26,9 @@ fish_add_test(ircd_chattr_t SOURCES
   ${FISH_UTEST_DIR}/ircd_chattr_t.c ${FISH_UTEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_string.c)
 
+fish_add_test(flagset_t SOURCES
+  ${FISH_UTEST_DIR}/flagset_t.c)
+
 fish_add_test(ircd_string_t SOURCES
   ${FISH_UTEST_DIR}/ircd_string_t.c ${FISH_UTEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_string.c)

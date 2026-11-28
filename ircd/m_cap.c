@@ -49,7 +49,7 @@
 typedef int (*bqcmp)(const void *, const void *);
 
 static struct capabilities {
-  enum CapabBits cap;
+  capset_t cap;
   char *capstr;
   unsigned int config;
   unsigned long flags;
@@ -80,7 +80,7 @@ void cap_set_value(enum Capab cap, const char *value)
     return;
   
   /* Find the capability in capab_list by bit mask */
-  enum CapabBits cap_mask = (1u << cap);
+  capset_t cap_mask = (1ULL << cap);
   int i;
   for (i = 0; i < CAPAB_LIST_LEN; i++) {
     if (capab_list[i].cap == cap_mask) {
@@ -95,13 +95,13 @@ void cap_update_availability(enum Capab cap, int available)
 {
   int was_available;
   int i;
-  enum CapabBits cap_mask;
+  capset_t cap_mask;
   
   if (cap >= _E_CAP_LAST_CAP)
     return;
     
   /* Find the capability in capab_list by bit mask */
-  cap_mask = (1u << cap);
+  cap_mask = (1ULL << cap);
   for (i = 0; i < CAPAB_LIST_LEN; i++) {
     if (capab_list[i].cap == cap_mask) {
       /* Check previous state by looking at UNAVAILABLE flag */
@@ -396,7 +396,7 @@ void cap_new(enum Capab cap)
   
   /* Find the capability in the list */
   for (i = 0; i < CAPAB_LIST_LEN; i++) {
-    if (capab_list[i].cap == (1u << cap)) {
+    if (capab_list[i].cap == (1ULL << cap)) {
       cap_index = i;
       cap_name = capab_list[i].name;
       cap_value = capab_list[i].value;
@@ -442,7 +442,7 @@ void cap_del(enum Capab cap)
   
   /* Find the capability in the list */
   for (i = 0; i < CAPAB_LIST_LEN; i++) {
-    if (capab_list[i].cap == (1u << cap)) {
+    if (capab_list[i].cap == (1ULL << cap)) {
       cap_index = i;
       cap_name = capab_list[i].name;
       break;

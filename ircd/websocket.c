@@ -668,7 +668,7 @@ struct MsgBuf *websocket_frame_msgbuf(struct Client *cptr, const char *line, siz
 
     /* Allocate a MsgBuf for the framed message (binary safe; not msgq_make CRLF). */
     struct MsgBuf *mb = msgq_raw_alloc(cptr, framelen);
-    if (!mb || framelen > (1U << mb->power)) {
+    if (!mb || framelen > (1ULL << mb->power)) {
         if (mb) msgq_clean(mb);
         return NULL;
     }

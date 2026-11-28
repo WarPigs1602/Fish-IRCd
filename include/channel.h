@@ -30,6 +30,7 @@
 #include <sys/types.h>
 #define INCLUDED_sys_types_h
 #endif
+#include <stdint.h>
 #ifndef INCLUDED_res_h
 #include "res.h"
 #endif
@@ -52,42 +53,45 @@ struct HistEntry;
 #define STARTJOINLEN	10 	/**< fuzzy numbers */
 #define STARTCREATELEN	20
 
+/** Type used for channel-member status bitmasks. */
+typedef uint64_t chflags_t;
+
 /*
  * Macro's
  */
 
 #define ChannelExists(n)        (0 != FindChannel(n))
 
-#define CHFL_CHANOP             0x0001  /**< Channel operator */
-#define CHFL_VOICE              0x0002  /**< the power to speak */
-#define CHFL_DEOPPED            0x0004  /**< Is de-opped by a server */
-#define CHFL_SERVOPOK           0x0008  /**< Server op allowed */
-#define CHFL_ZOMBIE             0x0010  /**< Kicked from channel */
-#define CHFL_BURST_JOINED       0x0100  /**< Just joined by net.junction */
-#define CHFL_BANVALID           0x0800  /**< CHFL_BANNED bit is valid */
-#define CHFL_BANNED             0x1000  /**< Channel member is banned */
-#define CHFL_SILENCE_IPMASK     0x2000  /**< silence mask is a CIDR */
-#define CHFL_BURST_ALREADY_OPPED	0x04000
+#define CHFL_CHANOP             0x0001ULL  /**< Channel operator */
+#define CHFL_VOICE              0x0002ULL  /**< the power to speak */
+#define CHFL_DEOPPED            0x0004ULL  /**< Is de-opped by a server */
+#define CHFL_SERVOPOK           0x0008ULL  /**< Server op allowed */
+#define CHFL_ZOMBIE             0x0010ULL  /**< Kicked from channel */
+#define CHFL_BURST_JOINED       0x0100ULL  /**< Just joined by net.junction */
+#define CHFL_BANVALID           0x0800ULL  /**< CHFL_BANNED bit is valid */
+#define CHFL_BANNED             0x1000ULL  /**< Channel member is banned */
+#define CHFL_SILENCE_IPMASK     0x2000ULL  /**< silence mask is a CIDR */
+#define CHFL_BURST_ALREADY_OPPED	0x04000ULL
 					/**< In oob BURST, but was already
 					 * joined and opped
 					 */
-#define CHFL_BURST_ALREADY_VOICED	0x08000
+#define CHFL_BURST_ALREADY_VOICED	0x08000ULL
 					/**< In oob BURST, but was already
 					 * joined and voiced
 					 */
-#define CHFL_CHANNEL_MANAGER	0x10000	/**< Set when creating channel or using
+#define CHFL_CHANNEL_MANAGER	0x10000ULL	/**< Set when creating channel or using
 					 * Apass
 					 */
-#define CHFL_USER_PARTING       0x20000 /**< User is already parting that
+#define CHFL_USER_PARTING       0x20000ULL /**< User is already parting that
 					 * channel
 					 */
-#define CHFL_DELAYED            0x40000 /**< User's join message is delayed */
-#define CHFL_DELAYED_TARGET     0x80000 /**< User has not used a target on this channel */
+#define CHFL_DELAYED            0x40000ULL /**< User's join message is delayed */
+#define CHFL_DELAYED_TARGET     0x80000ULL /**< User has not used a target on this channel */
 
-#define CHFL_HALFOP             0x100000 /**< +h Half-op (optional) */
-#define CHFL_ADMIN              0x200000 /**< +a Channel admin (optional) */
-#define CHFL_OWNER              0x400000 /**< +q Channel owner (optional) */
-#define CHFL_SERVICE            0x800000 /**< +y Channel service (optional) */
+#define CHFL_HALFOP             0x100000ULL /**< +h Half-op (optional) */
+#define CHFL_ADMIN              0x200000ULL /**< +a Channel admin (optional) */
+#define CHFL_OWNER              0x400000ULL /**< +q Channel owner (optional) */
+#define CHFL_SERVICE            0x800000ULL /**< +y Channel service (optional) */
 
 /** Optional prefix flags beyond +o and +v */
 #define CHFL_EXT_MASK        (CHFL_HALFOP | CHFL_ADMIN | CHFL_OWNER | CHFL_SERVICE)
@@ -109,33 +113,33 @@ struct HistEntry;
 #define MODE_CHSERV        0x4000000000ULL      /**< +y Channel service (client mode) */
 /** all modes that apply to a channel member */
 #define MODE_CLIENT_MASK   (MODE_CHANOP | MODE_VOICE | MODE_HALFOP | MODE_ADMIN | MODE_OWNER | MODE_CHSERV)
-#define MODE_PRIVATE       0x00000004           /**< +p Private */
-#define MODE_SECRET        0x00000008           /**< +s Secret */
-#define MODE_MODERATED     0x00000010           /**< +m Moderated */
-#define MODE_TOPICLIMIT    0x00000020           /**< +t Topic Limited */
-#define MODE_INVITEONLY    0x00000040           /**< +i Invite only */
-#define MODE_NOPRIVMSGS    0x00000080           /**< +n No Private Messages */
-#define MODE_KEY           0x00000100           /**< +k Keyed */
-#define MODE_BAN           0x00000200           /**< +b Ban */
-#define MODE_LIMIT         0x00000400           /**< +l Limit */
-#define MODE_REGONLY       0x00000800           /**< +r Only registered users may join */
-#define MODE_DELJOINS      0x00001000           /**< +D New join messages are delayed */
-#define MODE_REGISTERED    0x00002000           /**< +R Registered with services */
-#define MODE_NOCOLOR       0x00004000           /**< +c No colors */
-#define MODE_NOCTCP        0x00008000           /**< +C No CTCPs except ACTION */
-#define MODE_JOINFLOOD     0x00010000           /**< +j Join flood protection */
-#define MODE_SAVE          0x00020000           /**< Save this mode-with-arg 'til later */
-#define MODE_FREE          0x00040000           /**< String needs to be passed to MyFree() */
-#define MODE_BURSTADDED    0x00080000           /**< Channel was created by a BURST */
-#define MODE_UPASS         0x00100000           /**< +U User pass */
-#define MODE_APASS         0x00200000           /**< +A Admin pass */
-#define MODE_WASDELJOINS   0x00400000           /**< +d Not DELJOINS, but some joins pending */
-#define MODE_NOPARTMSGS    0x00800000           /**< +u No part messages */
-#define MODE_MODERATENOREG 0x01000000           /**< +M Moderate unauthed users */
-#define MODE_TLSONLY       0x02000000           /**< +Z TLS users only */
-#define MODE_TLSINSECURE   0x04000000           /**< +z TLS insecure network path */
-#define MODE_NONOTICE      0x08000000           /**< +N No channel notices */
-#define MODE_NOMULTITARGET 0x10000000           /**< +T No multiple targets */
+#define MODE_PRIVATE       0x00000004ULL        /**< +p Private */
+#define MODE_SECRET        0x00000008ULL        /**< +s Secret */
+#define MODE_MODERATED     0x00000010ULL        /**< +m Moderated */
+#define MODE_TOPICLIMIT    0x00000020ULL        /**< +t Topic Limited */
+#define MODE_INVITEONLY    0x00000040ULL        /**< +i Invite only */
+#define MODE_NOPRIVMSGS    0x00000080ULL        /**< +n No Private Messages */
+#define MODE_KEY           0x00000100ULL        /**< +k Keyed */
+#define MODE_BAN           0x00000200ULL        /**< +b Ban */
+#define MODE_LIMIT         0x00000400ULL        /**< +l Limit */
+#define MODE_REGONLY       0x00000800ULL        /**< +r Only registered users may join */
+#define MODE_DELJOINS      0x00001000ULL        /**< +D New join messages are delayed */
+#define MODE_REGISTERED    0x00002000ULL        /**< +R Registered with services */
+#define MODE_NOCOLOR       0x00004000ULL        /**< +c No colors */
+#define MODE_NOCTCP        0x00008000ULL        /**< +C No CTCPs except ACTION */
+#define MODE_JOINFLOOD     0x00010000ULL        /**< +j Join flood protection */
+#define MODE_SAVE          0x00020000ULL        /**< Save this mode-with-arg 'til later */
+#define MODE_FREE          0x00040000ULL        /**< String needs to be passed to MyFree() */
+#define MODE_BURSTADDED    0x00080000ULL        /**< Channel was created by a BURST */
+#define MODE_UPASS         0x00100000ULL        /**< +U User pass */
+#define MODE_APASS         0x00200000ULL        /**< +A Admin pass */
+#define MODE_WASDELJOINS   0x00400000ULL        /**< +d Not DELJOINS, but some joins pending */
+#define MODE_NOPARTMSGS    0x00800000ULL        /**< +u No part messages */
+#define MODE_MODERATENOREG 0x01000000ULL        /**< +M Moderate unauthed users */
+#define MODE_TLSONLY       0x02000000ULL        /**< +Z TLS users only */
+#define MODE_TLSINSECURE   0x04000000ULL        /**< +z TLS insecure network path */
+#define MODE_NONOTICE      0x08000000ULL        /**< +N No channel notices */
+#define MODE_NOMULTITARGET 0x10000000ULL        /**< +T No multiple targets */
 #define MODE_HISTORY       0x80000000ULL        /**< +H Channel history lines:hours */
 #define MODE_NOKNOCK       0x100000000ULL       /**< +K No KNOCK */
 #define MODE_EXCEPT        0x200000000ULL       /**< +e Ban exception */
@@ -171,16 +175,16 @@ typedef enum ChannelGetType {
 
 /* used in SetMode() in channel.c and m_umode() in s_msg.c */
 
-#define MODE_NULL      0
-#define MODE_ADD       0x40000000
-#define MODE_DEL       0x20000000
+#define MODE_NULL      0ULL
+#define MODE_ADD       0x40000000ULL
+#define MODE_DEL       0x20000000ULL
 
 /* used in ListingArgs.flags */
 
-#define LISTARG_TOPICLIMITS     0x0001
-#define LISTARG_SHOWSECRET      0x0002
-#define LISTARG_NEGATEWILDCARD  0x0004
-#define LISTARG_SHOWMODES       0x0008
+#define LISTARG_TOPICLIMITS     0x0001ULL
+#define LISTARG_SHOWSECRET      0x0002ULL
+#define LISTARG_NEGATEWILDCARD  0x0004ULL
+#define LISTARG_SHOWMODES       0x0008ULL
 
 /**
  * Maximum acceptable lag time in seconds: A channel younger than
@@ -222,7 +226,7 @@ struct Membership {
   struct Membership* prev_member;	/**< The previous user on this channel*/
   struct Membership* next_channel;	/**< Next channel this user is on */
   struct Membership* prev_channel;	/**< Previous channel this user is on*/
-  unsigned int       status;		/**< Flags for op'd, voice'd, etc */
+  chflags_t          status;		/**< Flags for op'd, voice'd, etc */
   unsigned short     oplevel;		/**< Op level */
 };
 
@@ -269,7 +273,7 @@ struct Membership {
 #define ClearDelayedTarget(x) ((x)->status &= ~CHFL_DELAYED_TARGET)
 
 /** Channel mode bit mask; 64 bits wide so that further modes fit. */
-typedef unsigned long long chmode_t;
+typedef uint64_t chmode_t;
 
 /** Mode information for a channel */
 struct Mode {
@@ -285,20 +289,20 @@ struct Mode {
   char apass[KEYLEN + 1];
 };
 
-#define BAN_IPMASK         0x0001  /**< ban mask is an IP-number mask */
-#define BAN_OVERLAPPED     0x0002  /**< ban overlapped, need bounce */
-#define BAN_BURSTED        0x0004  /**< Ban part of last BURST */
-#define BAN_BURST_WIPEOUT  0x0008  /**< Ban will be wiped at EOB */
-#define BAN_EXCEPTION      0x0010  /**< Ban is an exception */
-#define BAN_DEL            0x4000  /**< Ban is being removed */
-#define BAN_ADD            0x8000  /**< Ban is being added */
+#define BAN_IPMASK         0x0001ULL  /**< ban mask is an IP-number mask */
+#define BAN_OVERLAPPED     0x0002ULL  /**< ban overlapped, need bounce */
+#define BAN_BURSTED        0x0004ULL  /**< Ban part of last BURST */
+#define BAN_BURST_WIPEOUT  0x0008ULL  /**< Ban will be wiped at EOB */
+#define BAN_EXCEPTION      0x0010ULL  /**< Ban is an exception */
+#define BAN_DEL            0x4000ULL  /**< Ban is being removed */
+#define BAN_ADD            0x8000ULL  /**< Ban is being added */
 
 /** A single ban for a channel. */
 struct Ban {
   struct Ban* next;           /**< next ban in the channel */
   struct irc_in_addr address; /**< address for BAN_IPMASK bans */
   time_t when;                /**< timestamp when ban was added */
-  unsigned short flags;       /**< modifier flags for the ban */
+  uint64_t flags;             /**< modifier flags for the ban */
   unsigned char nu_len;       /**< length of nick!user part of banstr */
   unsigned char addrbits;     /**< netmask length for BAN_IPMASK bans */
   char who[NICKLEN+1];        /**< name of client that set the ban */
@@ -339,7 +343,7 @@ struct ListingArgs {
   time_t min_time;
   unsigned int max_users;
   unsigned int min_users;
-  unsigned int flags;
+  uint64_t flags;
   time_t max_topic_time;
   time_t min_topic_time;
   unsigned int bucket;
@@ -352,7 +356,7 @@ struct ModeBuf {
   struct Client	       *mb_source;	/**< Source of MODE changes */
   struct Client	       *mb_connect;	/**< Connection of MODE changes */
   struct Channel       *mb_channel;	/**< Channel they affect */
-  unsigned int		mb_dest;	/**< Destination of MODE changes */
+  uint64_t		mb_dest;	/**< Destination of MODE changes */
   unsigned int		mb_count;	/**< Number of modes w/args */
   struct {
     chmode_t		mbm_type;	/**< Type of argument */
@@ -366,19 +370,19 @@ struct ModeBuf {
 					/**< A mode w/args */
 };
 
-#define MODEBUF_DEST_CHANNEL	0x00001	/**< Mode is flushed to channel */
-#define MODEBUF_DEST_SERVER	0x00002	/**< Mode is flushed to server */
+#define MODEBUF_DEST_CHANNEL	0x00001ULL	/**< Mode is flushed to channel */
+#define MODEBUF_DEST_SERVER	0x00002ULL	/**< Mode is flushed to server */
 
-#define MODEBUF_DEST_OPMODE	0x00100	/**< Send server mode as OPMODE */
-#define MODEBUF_DEST_DEOP	0x00200	/**< Deop the offender */
-#define MODEBUF_DEST_BOUNCE	0x00400	/**< Bounce the modes */
-#define MODEBUF_DEST_LOG	0x00800	/**< Log the mode changes to OPATH */
+#define MODEBUF_DEST_OPMODE	0x00100ULL	/**< Send server mode as OPMODE */
+#define MODEBUF_DEST_DEOP	0x00200ULL	/**< Deop the offender */
+#define MODEBUF_DEST_BOUNCE	0x00400ULL	/**< Bounce the modes */
+#define MODEBUF_DEST_LOG	0x00800ULL	/**< Log the mode changes to OPATH */
 
-#define MODEBUF_DEST_HACK2	0x02000	/**< Send a HACK(2) notice, reverse */
-#define MODEBUF_DEST_HACK3	0x04000	/**< Send a HACK(3) notice, TS == 0 */
-#define MODEBUF_DEST_HACK4	0x08000	/**< Send a HACK(4) notice, TS == 0 */
+#define MODEBUF_DEST_HACK2	0x02000ULL	/**< Send a HACK(2) notice, reverse */
+#define MODEBUF_DEST_HACK3	0x04000ULL	/**< Send a HACK(3) notice, TS == 0 */
+#define MODEBUF_DEST_HACK4	0x08000ULL	/**< Send a HACK(4) notice, TS == 0 */
 
-#define MODEBUF_DEST_NOKEY	0x10000	/**< Don't send the real key */
+#define MODEBUF_DEST_NOKEY	0x10000ULL	/**< Don't send the real key */
 
 #define MB_TYPE(mb, i)		((mb)->mb_modeargs[(i)].mbm_type)
 #define MB_UINT(mb, i)		((mb)->mb_modeargs[(i)].mbm_arg.mbma_uint)
@@ -425,7 +429,7 @@ extern struct Membership* find_member_link(struct Channel * chptr,
 extern int sub1_from_channel(struct Channel* chptr);
 extern int destruct_channel(struct Channel* chptr);
 extern void add_user_to_channel(struct Channel* chptr, struct Client* who,
-                                unsigned int flags, int oplevel);
+                                chflags_t flags, int oplevel);
 extern void make_zombie(struct Membership* member, struct Client* who,
                         struct Client* cptr, struct Client* sptr,
                         struct Channel* chptr);
@@ -465,7 +469,7 @@ extern void channel_joinflood_note(struct Channel *chptr);
 
 extern void modebuf_init(struct ModeBuf *mbuf, struct Client *source,
 			 struct Client *connect, struct Channel *chan,
-			 unsigned int dest);
+			 uint64_t dest);
 extern const char *chan_info_modes(void);
 extern const char *chan_info_modes_params(void);
 extern const char *chan_prefix_modes(void);
@@ -475,7 +479,7 @@ extern int member_rank(const struct Membership *member);
 extern int chan_prefix_string(const struct Membership *member, char *buf);
 extern int chan_member_modes(const struct Membership *member, char *buf,
                              size_t buf_len);
-extern unsigned int mode_to_chfl(chmode_t mode);
+extern chflags_t mode_to_chfl(chmode_t mode);
 
 extern void modebuf_mode(struct ModeBuf *mbuf, chmode_t mode);
 extern void modebuf_mode_uint(struct ModeBuf *mbuf, chmode_t mode,
@@ -492,23 +496,23 @@ extern void mode_invite_clear(struct Channel *chan);
 
 extern int mode_parse(struct ModeBuf *mbuf, struct Client *cptr,
 		      struct Client *sptr, struct Channel *chptr,
-		      int parc, char *parv[], unsigned int flags,
+		      int parc, char *parv[], uint64_t flags,
 		      struct Membership* member);
 
-#define MODE_PARSE_SET		0x01	/**< actually set channel modes */
-#define MODE_PARSE_STRICT	0x02	/**< +m +n +t style not supported */
-#define MODE_PARSE_FORCE	0x04	/**< force the mode to be applied */
-#define MODE_PARSE_BOUNCE	0x08	/**< we will be bouncing the modes */
-#define MODE_PARSE_NOTOPER	0x10	/**< send "not chanop" to user */
-#define MODE_PARSE_NOTMEMBER	0x20	/**< send "not member" to user */
-#define MODE_PARSE_WIPEOUT	0x40	/**< wipe out +k and +l during burst */
-#define MODE_PARSE_BURST	0x80	/**< be even more strict w/extra args */
+#define MODE_PARSE_SET		0x01ULL	/**< actually set channel modes */
+#define MODE_PARSE_STRICT	0x02ULL	/**< +m +n +t style not supported */
+#define MODE_PARSE_FORCE	0x04ULL	/**< force the mode to be applied */
+#define MODE_PARSE_BOUNCE	0x08ULL	/**< we will be bouncing the modes */
+#define MODE_PARSE_NOTOPER	0x10ULL	/**< send "not chanop" to user */
+#define MODE_PARSE_NOTMEMBER	0x20ULL	/**< send "not member" to user */
+#define MODE_PARSE_WIPEOUT	0x40ULL	/**< wipe out +k and +l during burst */
+#define MODE_PARSE_BURST	0x80ULL	/**< be even more strict w/extra args */
 
 extern void joinbuf_init(struct JoinBuf *jbuf, struct Client *source,
 			 struct Client *connect, unsigned int type,
 			 char *comment, time_t create);
 extern void joinbuf_join(struct JoinBuf *jbuf, struct Channel *chan,
-			 unsigned int flags);
+			 chflags_t flags);
 extern int joinbuf_flush(struct JoinBuf *jbuf);
 extern struct Ban *make_ban(const char *banstr);
 extern struct Ban *find_ban(struct Client *cptr, struct Ban *banlist);

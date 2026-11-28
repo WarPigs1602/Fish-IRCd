@@ -48,6 +48,7 @@
 #include <sys/types.h>          /* time_t, size_t */
 #define INCLUDED_sys_types_h
 #endif
+#include <stdint.h>
 
 struct ConfItem;
 struct Listener;
@@ -70,23 +71,23 @@ struct MlBatch;
  */
 
 /** Value to hold a set of capability bits (from capab.h). */
-typedef unsigned int capset_t;
+typedef uint64_t capset_t;
 
 /** Single element in a flag bitset array. */
-typedef unsigned long flagpage_t;
+typedef uint64_t flagpage_t;
 
 /** Number of bits in a flagpage_t. */
 #define FLAGSET_NBITS (8 * sizeof(flagpage_t))
 /** Element number for flag \a flag. */
 #define FLAGSET_INDEX(flag) ((flag) / FLAGSET_NBITS)
 /** Element bit for flag \a flag. */
-#define FLAGSET_MASK(flag) (1ul<<((flag) % FLAGSET_NBITS))
+#define FLAGSET_MASK(flag) (UINT64_C(1)<<((flag) % FLAGSET_NBITS))
 
 /** Declare a flagset structure of a particular size. */
 #define DECLARE_FLAGSET(name,max) \
   struct name \
   { \
-    unsigned long bits[((max + FLAGSET_NBITS - 1) / FLAGSET_NBITS)]; \
+    uint64_t bits[((max + FLAGSET_NBITS - 1) / FLAGSET_NBITS)]; \
   }
 
 /** Test whether a flag is set in a flagset. */

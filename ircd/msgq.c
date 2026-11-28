@@ -50,10 +50,10 @@
  * msgq_alloc() past msgBufs[] and corrupt memory.  This is a compile-time
  * guard so the invariant can never silently regress. */
 typedef char msgq_pool_covers_tagged_wire[
-    (1 << MB_MAX_SHIFT) >= (OUTBOUND_TAG_MAX + BUFSIZE + 1) ? 1 : -1];
+    (1ULL << MB_MAX_SHIFT) >= (OUTBOUND_TAG_MAX + BUFSIZE + 1) ? 1 : -1];
 
 /** Return allocated length of the buffer of \a buf. */
-#define bufsize(buf)	(1 << (buf)->power)
+#define bufsize(buf)	(1ULL << (buf)->power)
 
 /** Message body for a particular destination. */
 struct Msg {
@@ -259,9 +259,9 @@ msgq_alloc(struct MsgBuf *in_mb, int length)
   for (power = MB_BASE_SHIFT; power < MB_MAX_SHIFT + 1; power++)
     if ((length - 1) >> power == 0)
       break;
-  assert((1 << power) >= length);
-  assert((1 << power) <= (1 << MB_MAX_SHIFT));
-  length = 1 << power; /* reset the length */
+  assert((1ULL << power) >= length);
+  assert((1ULL << power) <= (1ULL << MB_MAX_SHIFT));
+  length = (int)(1ULL << power); /* reset the length */
 
   /* If the message needs a buffer of exactly the existing size, just use it */
   if (in_mb && in_mb->power == power) {
@@ -310,7 +310,7 @@ msgq_clear_freembs(void)
     while ((mb = MQData.msgBufs[i - MB_BASE_SHIFT].free)) {
       MQData.msgBufs[i - MB_BASE_SHIFT].free = mb->next; /* shift free list */
       MQData.msgBufs[i - MB_BASE_SHIFT].alloc--; /* reduce allocation count */
-      MQData.tot_bufsize -= 1 << i; /* reduce total buffer allocation count */
+      MQData.tot_bufsize -= 1ULL << i; /* reduce total buffer allocation count */
       MyFree(mb); /* and free the buffer */
     }
 }
@@ -408,7 +408,7 @@ msgq_raw_alloc(struct Client *dest, unsigned int minbytes)
   /* Larger than the biggest pool bucket: fail cleanly instead of letting
    * msgq_alloc() run off the end of msgBufs[].  Callers degrade gracefully
    * (e.g. make_wire_msgbuf() sends the untagged body). */
-  if (minbytes > (1u << MB_MAX_SHIFT))
+  if (minbytes > (1ULL << MB_MAX_SHIFT))
     return NULL;
 
   if (!(mb = msgq_alloc(0, minbytes))) {
@@ -680,11 +680,12 @@ msgq_count_memory(struct Client *cptr, size_t *msg_alloc, size_t *msgbuf_alloc)
 
   /* Ok, now walk through each size class */
   for (i = MB_BASE_SHIFT; i < MB_MAX_SHIFT + 1; i++) {
-    size = sizeof(struct MsgBuf) + (1 << i); /* total size of a buffer */
+    size = sizeof(struct MsgBuf) + (1ULL << i); /* total size of a buffer */
 
     /* Send information for this buffer size class */
     send_reply(cptr, SND_EXPLICIT | RPL_STATSDEBUG,
-	       ":MsgBufs of size %zu allocated %d(%zu) used %d(%zu)", 1 << i,
+	       ":MsgBufs of size %zu allocated %d(%zu) used %d(%zu)",
+               (size_t)(1ULL << i),
 	       MQData.msgBufs[i - MB_BASE_SHIFT].alloc,
 	       MQData.msgBufs[i - MB_BASE_SHIFT].alloc * size,
 	       MQData.msgBufs[i - MB_BASE_SHIFT].used,

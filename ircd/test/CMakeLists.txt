@@ -19,6 +19,9 @@ fish_add_posix_test(ircd_chattr_t SOURCES
   ${FISH_TEST_DIR}/ircd_chattr_t.c ${FISH_TEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_string.c)
 
+fish_add_posix_test(flagset_t SOURCES
+  ${FISH_TEST_DIR}/flagset_t.c)
+
 fish_add_posix_test(ircd_in_addr_t SOURCES
   ${FISH_TEST_DIR}/ircd_in_addr_t.c ${FISH_TEST_DIR}/test_stub.c
   ${FISH_IRCD_DIR}/ircd_alloc.c ${FISH_IRCD_DIR}/ircd_string.c

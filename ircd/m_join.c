@@ -269,7 +269,7 @@ int m_join(struct Client *cptr, struct Client *sptr, int parc, char *parv[])
     } else if ((delay_flag = check_target_join(sptr, chptr)) == 1) {
       continue;
     } else {
-      int flags = CHFL_DEOPPED;
+      chflags_t flags = CHFL_DEOPPED;
       int err = 0;
 
       /* Check Apass/Upass -- since we only ever look at a single
@@ -427,7 +427,7 @@ int ms_join(struct Client *cptr, struct Client *sptr, int parc, char *parv[])
   struct Membership *member;
   struct Channel *chptr;
   struct JoinBuf join;
-  unsigned int flags;
+  chflags_t flags;
   time_t creation = 0;
   char *p = 0;
   char *chanlist;

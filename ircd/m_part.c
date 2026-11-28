@@ -141,7 +141,7 @@ int m_part(struct Client* cptr, struct Client* sptr, int parc, char* parv[])
   /* scan through channel list */
   for (name = ircd_strtok(&p, parv[1], ","); name;
        name = ircd_strtok(&p, 0, ",")) {
-    unsigned int flags = 0;
+    chflags_t flags = 0;
 
     chptr = get_channel(sptr, name, CGT_NO_CREATE); /* look up channel */
 
@@ -188,7 +188,7 @@ int ms_part(struct Client* cptr, struct Client* sptr, int parc, char* parv[])
   struct Channel *chptr;
   struct Membership *member;
   struct JoinBuf parts;
-  unsigned int flags;
+  chflags_t flags;
   char *p = 0;
   char *name;
 
