@@ -60,7 +60,9 @@ add_test(NAME umkpasswd_pbkdf2
           "-DCHECKER=$<TARGET_FILE:ircd_crypt_t>"
           -P "${CMAKE_SOURCE_DIR}/cmake/TestPasswordGenerator.cmake")
 
-# ircd_match_t.c needs mmap() and is not part of the Windows test set.
+fish_add_test(ircd_match_t SOURCES
+  ${FISH_UTEST_DIR}/ircd_match_t.c ${FISH_UTEST_DIR}/test_stub.c
+  ${FISH_IRCD_DIR}/ircd_string.c ${FISH_IRCD_DIR}/match.c)
 
 # Starts ircd.exe and drives a few IRC sessions over the loopback interface.
 find_program(FISH_POWERSHELL NAMES powershell pwsh)

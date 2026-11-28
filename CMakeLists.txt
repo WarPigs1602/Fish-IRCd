@@ -351,8 +351,12 @@ if(WIN32)
   # POSIX emulation (fd table, errno mapping, getopt, signals, regex, ...).
   add_library(fish_compat STATIC
     windows/compat/win32_compat.c
+    windows/compat/win32_service.c
     windows/compat/win32_regex.c)
-  target_link_libraries(fish_compat PUBLIC fish_compile_settings ws2_32 iphlpapi)
+  # The service control API needs the complete Windows headers.
+  set_source_files_properties(windows/compat/win32_service.c
+    PROPERTIES COMPILE_DEFINITIONS FISH_FULL_WINDOWS_H)
+  target_link_libraries(fish_compat PUBLIC fish_compile_settings ws2_32 iphlpapi advapi32)
 endif()
 
 # ---------------------------------------------------------------------------

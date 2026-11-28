@@ -33,6 +33,12 @@ int main(int argc, char **argv)
   check_password("wrong", "$SMD5$ab$oKsM6dtDD2L1bKowOBX.7.", 0);
   check_password("password", "$PLAIN$password", 1);
   check_password("wrong", "$PLAIN$password", 0);
+#ifdef _WIN32
+  check_password("password", "$CRYPT$abJnggxhB/yWI", 1);
+  check_password("wrong", "$CRYPT$abJnggxhB/yWI", 0);
+  check_password("password", "abJnggxhB/yWI", 1);
+  check_password("password", "$CRYPT$!!JnggxhB/yWI", 0);
+#endif
   if (argc > 1) {
     check_password("password", argv[1], 1);
     check_password("wrong", argv[1], 0);

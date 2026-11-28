@@ -1647,8 +1647,9 @@ int iauth_do_spawn(struct IAuth *iauth, int automatic)
 
   /* Attempt to fork a child process. */
 #ifdef _WIN32
-  /* The child gets its end of both socket pairs as stdin/stdout/stderr. */
-  cpid = win_spawn(iauth->i_argv[0], iauth->i_argv, s_io[1], s_io[1], s_err[1]);
+  /* The child gets pipes as stdin/stdout/stderr, bridged to our end of both
+   * socket pairs, so it can use ordinary standard I/O. */
+  cpid = win_spawn_piped(iauth->i_argv[0], iauth->i_argv, s_io[1], s_err[1]);
 #else
   cpid = fork();
 #endif

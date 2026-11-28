@@ -180,25 +180,54 @@ operator commands work in either mode.
 Use `-d` to run with a different data directory, including when running an
 executable directly from the build directory.
 
+### Signals
+
+Windows has no `kill`. Send the equivalent of `SIGHUP` (reload the
+configuration) or `SIGTERM`/`SIGINT` (stop the server) with:
+
+```powershell
+& "$env:USERPROFILE\bin\ircd.exe" --signal hup
+& "$env:USERPROFILE\bin\ircd.exe" --signal term "C:\path\to\ircd.pid"
+```
+
+The optional argument is a process ID or a PID file; without it `ircd.pid` in
+the default data directory is used. Only the user who started the server, an
+administrator or SYSTEM may signal it.
+
+### Windows service
+
+From an elevated prompt, install the server as an automatically started
+service (delayed start, restarted after crashes). Paths must be absolute and
+options after the name are passed to the server:
+
+```powershell
+& "$env:USERPROFILE\bin\ircd.exe" --install-service FishIRCd -d "$env:USERPROFILE\lib"
+net start FishIRCd
+```
+
+The name is optional and defaults to `FishIRCd`. Messages that Unix servers
+send to `syslog` are written to the Windows Event Log (Application log, source
+`FishIRCd`). `net stop FishIRCd` stops the server, `sc control FishIRCd
+paramchange` reloads the configuration, and the `RESTART` operator command
+restarts the service. Remove it with:
+
+```powershell
+& "$env:USERPROFILE\bin\ircd.exe" --uninstall-service FishIRCd
+```
+
 ## Differences from the Unix build
 
-* Background mode starts a detached process rather than using `fork()`. It is
-  not a Windows service and does not start automatically with Windows.
-* There are no signals: `SIGHUP`-style rehash is available through `REHASH`.
+* Background mode starts a detached process rather than using `fork()`.
+* There are no POSIX signals: use `ircd.exe --signal`, the `REHASH`, `DIE`
+  and `RESTART` operator commands or, for a service, `sc control`.
   Ctrl+C, Ctrl+Break and closing the console window stop a foreground server.
-* The system `crypt()` is not available, so the `$CRYPT$` password mechanism is
-  disabled. Use `umkpasswd -m sha256` or `umkpasswd -m sha512` for new operator
-  passwords. Existing `$SMD5$` and `$PLAIN$` passwords still work.
 * DNS servers are taken from the Windows network configuration instead of
   `/etc/resolv.conf`.
-* `syslog` output goes to the debugger (`OutputDebugString`); use the server's
-  own log files.
+* For console runs, `syslog` output goes to the debugger (`OutputDebugString`);
+  use the server's own log files. A service logs to the Event Log.
+* Files are always opened in binary mode, so logs and the PID file use `\n`
+  line endings as on Unix.
 * S-line patterns use a built-in POSIX extended regular expression engine
   (leftmost-first matching, no back-references, bounded backtracking).
 * Listening sockets use `SO_EXCLUSIVEADDRUSE`, so a second server cannot bind a
   port that is already in use.
-* The `ircd/test/ircd_match_t.c` unit test needs `mmap()` and is not built.
-* IAuth must be a Windows executable that calls `WSAStartup` and uses Winsock
-  `recv` and `send` on the socket handles returned by `GetStdHandle` for
-  standard input, output, and error. Standard C stream or file I/O on these
-  handles is not supported; existing helpers may need to be ported.

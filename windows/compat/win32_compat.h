@@ -339,8 +339,43 @@ void closelog(void);
 /* Process creation used by the iauth and restart code.  A negative fd leaves
  * the corresponding standard handle untouched. */
 pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err);
+/* Start a child that uses ordinary standard I/O (stdin, stdout, stderr are
+ * anonymous pipes, so any language runtime works). Threads copy the data
+ * between the pipes and the sockets \a fd_io (stdin and stdout) and
+ * \a fd_err (stderr). The descriptors are duplicated and stay owned by the
+ * caller, who may close them afterwards. */
+pid_t win_spawn_piped(const char *path, char *const argv[], int fd_io, int fd_err);
 /* Start the server with its original working directory, optionally detached. */
 int win_spawn_server(const char *path, char *const argv[], const char *directory, int detached);
+/* Quote a NULL-terminated argument vector into a CreateProcess() command line;
+ * the result must be released with free(). */
+char *win_build_command_line(char *const argv[]);
+/* Run the handler registered for a signal as if it had been raised;
+ * returns 0 when no handler is registered. */
+int win_raise_signal(int sig);
+
+/* ---- Windows service support (win32_service.c) ------------------------ */
+
+/** Default name of the Windows service. */
+#define FISH_SERVICE_NAME "FishIRCd"
+
+/* The functions returning unsigned long return 0 or a Windows error code. */
+/** Connect the process to the Service Control Manager (the "-S" option). */
+unsigned long win_service_connect(const char *name);
+/** Tell the Service Control Manager that the server is up. */
+void win_service_running(void);
+/** Non-zero when running under the Service Control Manager. */
+int win_service_active(void);
+/** Create the service; \a args are the server options after "-S <name>". */
+unsigned long win_service_install(const char *name, const char *exe, char *const args[]);
+/** Stop and delete the service. */
+unsigned long win_service_uninstall(const char *name);
+/** Wait for the service to stop, then start it again (used by RESTART). */
+unsigned long win_service_restart_helper(const char *name);
+/** Write a message to the Windows Event Log (only when running as service). */
+int win_eventlog_write(int priority, const char *message);
+/** Text for a Windows error code. */
+const char *win_error_message(unsigned long error);
 
 /* BSD random() and getpass() used by umkpasswd. */
 long  win_random(void);

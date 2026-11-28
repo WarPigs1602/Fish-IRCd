@@ -223,8 +223,12 @@ log_debug_reopen(void)
 
   log_open(logInfo.dbfile);
 
-  if (logInfo.dbfile->fd < 0) { /* try again with /dev/null */
+  if (logInfo.dbfile->fd < 0) { /* try again with the null device */
+#ifdef _WIN32
+    if ((logInfo.dbfile->fd = open("NUL", O_WRONLY)) < 0)
+#else
     if ((logInfo.dbfile->fd = open("/dev/null", O_WRONLY)) < 0)
+#endif
       exit(-1);
   }
 

@@ -9,6 +9,7 @@
 #include <fcntl.h>    /* O_RDONLY */
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/mman.h> /* mmap(), munmap() */
 #include <unistd.h>   /* sysconf() */
 
@@ -27,6 +28,7 @@
 #  error I do not know how to request the page size from your OS.
 # endif
 #endif
+#endif /* !_WIN32 */
 
 struct match_test {
   const char *glob;
@@ -72,9 +74,36 @@ int test_match(const char glob[], const char name[])
   char *test_glob;
   char *test_name;
   size_t length;
+#ifndef _WIN32
   int res;
+#endif
 
   /* If we have not yet set up our test mappings, do so. */
+#ifdef _WIN32
+  /* Pages 2 and 4 are decommitted so that reads past the strings fault. */
+  if (!page_size)
+  {
+    SYSTEM_INFO info;
+
+    GetSystemInfo(&info);
+    page_size = info.dwPageSize;
+    pages = VirtualAlloc(NULL, 4 * page_size, MEM_RESERVE | MEM_COMMIT,
+                         PAGE_READWRITE);
+    if (pages == NULL)
+    {
+      fprintf(stderr, "Unable to map pages: Windows error %lu\n",
+              (unsigned long)GetLastError());
+      assert(0);
+    }
+    if (!VirtualFree(pages + page_size * 1, page_size, MEM_DECOMMIT) ||
+        !VirtualFree(pages + page_size * 3, page_size, MEM_DECOMMIT))
+    {
+      fprintf(stderr, "Unable to unmap guard pages: Windows error %lu\n",
+              (unsigned long)GetLastError());
+      assert(0);
+    }
+  }
+#else
   if (!page_size)
   {
     int dev_zero_fd;
@@ -115,6 +144,7 @@ int test_match(const char glob[], const char name[])
       fprintf(stderr, "Unable to unmap page 4/4: %s\n", strerror(errno));
     }
   }
+#endif
 
   /* Copy the strings to the end of their respective pages. */
   length = strlen(glob) + 1;

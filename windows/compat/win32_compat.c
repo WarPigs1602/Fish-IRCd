@@ -6,7 +6,9 @@
 
 #include "win32_compat.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #ifdef _MSC_VER
 # include <crtdbg.h>
 #endif
@@ -89,6 +91,9 @@ static void invalid_param_handler(const wchar_t *expr, const wchar_t *func,
 void win_compat_init(void)
 {
   _set_invalid_parameter_handler(invalid_param_handler);
+  /* Unix files have no text mode: keep "\n" and 0x1A untouched in logs, the
+   * pid file and configuration files. */
+  _set_fmode(_O_BINARY);
 #ifdef _MSC_VER
   _CrtSetReportMode(_CRT_ASSERT, 0);
 #endif
@@ -408,6 +413,104 @@ static BOOL WINAPI console_ctrl_handler(DWORD type)
   return TRUE;
 }
 
+/* Signals from other processes (kill -HUP on Unix) arrive as named events
+ * "Global\FishIRCd-<pid>-<signal>". The default security descriptor lets only
+ * the owner, administrators and SYSTEM signal the process. */
+static const int remote_signals[] = { SIGHUP, SIGINT, SIGTERM };
+#define FISH_REMOTE_SIGNALS ((int)(sizeof(remote_signals) / sizeof(remote_signals[0])))
+
+static HANDLE remote_events[FISH_REMOTE_SIGNALS];
+static int remote_started;
+
+static void remote_event_name(char *name, size_t size, DWORD pid, int sig)
+{
+  snprintf(name, size, "Global\\FishIRCd-%lu-%d", (unsigned long)pid, sig);
+}
+
+static DWORD WINAPI remote_signal_thread(LPVOID arg)
+{
+  (void)arg;
+  for (;;) {
+    DWORD r = WaitForMultipleObjects(FISH_REMOTE_SIGNALS, remote_events,
+                                     FALSE, INFINITE);
+    if (r < WAIT_OBJECT_0 + FISH_REMOTE_SIGNALS)
+      win_raise_signal(remote_signals[r - WAIT_OBJECT_0]);
+    else
+      return 0;
+  }
+}
+
+static void remote_signals_start(void)
+{
+  char name[64];
+  HANDLE thread;
+  int i;
+
+  remote_started = 1;
+  for (i = 0; i < FISH_REMOTE_SIGNALS; i++) {
+    remote_event_name(name, sizeof(name), GetCurrentProcessId(),
+                      remote_signals[i]);
+    remote_events[i] = CreateEventA(NULL, FALSE, FALSE, name);
+    if (!remote_events[i])
+      goto fail;
+  }
+  thread = CreateThread(NULL, 0, remote_signal_thread, NULL, 0, NULL);
+  if (thread) {
+    CloseHandle(thread);
+    return;
+  }
+fail:
+  /* Without the events only the console and the service can signal us. */
+  for (i = 0; i < FISH_REMOTE_SIGNALS; i++)
+    if (remote_events[i]) {
+      CloseHandle(remote_events[i]);
+      remote_events[i] = NULL;
+    }
+}
+
+static int is_remote_signal(int sig)
+{
+  int i;
+
+  for (i = 0; i < FISH_REMOTE_SIGNALS; i++)
+    if (remote_signals[i] == sig)
+      return 1;
+  return 0;
+}
+
+static int kill_other_process(pid_t pid, int sig)
+{
+  char name[64];
+  HANDLE handle;
+  DWORD error;
+
+  if (sig == 0) {
+    handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (handle) {
+      CloseHandle(handle);
+      return 0;
+    }
+  } else if (is_remote_signal(sig)) {
+    remote_event_name(name, sizeof(name), (DWORD)pid, sig);
+    handle = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
+    if (handle) {
+      BOOL ok = SetEvent(handle);
+
+      CloseHandle(handle);
+      if (ok)
+        return 0;
+      errno = EPERM;
+      return -1;
+    }
+  } else {
+    errno = EINVAL;
+    return -1;
+  }
+  error = GetLastError();
+  errno = error == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
+  return -1;
+}
+
 int win_sigaction(int sig, const struct sigaction *act, struct sigaction *old)
 {
   if (sig <= 0 || sig >= FISH_NSIG) {
@@ -425,8 +528,24 @@ int win_sigaction(int sig, const struct sigaction *act, struct sigaction *old)
       SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
       ctrl_handler_installed = 1;
     }
+    if (is_remote_signal(sig) && act->sa_handler != SIG_DFL &&
+        act->sa_handler != SIG_IGN && !remote_started)
+      remote_signals_start();
   }
   return 0;
+}
+
+int win_raise_signal(int sig)
+{
+  void (*h)(int);
+
+  if (sig <= 0 || sig >= FISH_NSIG)
+    return 0;
+  h = sig_handlers[sig];
+  if (!h || h == SIG_IGN || h == SIG_DFL)
+    return 0;
+  h(sig);
+  return 1;
 }
 
 /* ---- child processes -------------------------------------------------- */
@@ -541,7 +660,7 @@ static void restore_handle_flags(HANDLE *handles, DWORD *flags, DWORD count)
   }
 }
 
-static char *build_command_line(char *const argv[])
+char *win_build_command_line(char *const argv[])
 {
   char *cmdline, *p;
   size_t len = 1;
@@ -566,7 +685,7 @@ int win_spawn_server(const char *path, char *const argv[], const char *directory
 {
   STARTUPINFOA si;
   PROCESS_INFORMATION pi;
-  char *cmdline = build_command_line(argv);
+  char *cmdline = win_build_command_line(argv);
   BOOL created;
   DWORD error;
 
@@ -591,20 +710,21 @@ int win_spawn_server(const char *path, char *const argv[], const char *directory
   return 1;
 }
 
-pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err)
+/* Start a child with the given standard handles (when \a redirect is set);
+ * the handles are made inheritable only for the duration of the call. */
+static pid_t spawn_argv(char *const argv[], BOOL redirect,
+                        HANDLE std_in, HANDLE std_out, HANDLE std_err)
 {
   STARTUPINFOEXA si;
   PROCESS_INFORMATION pi;
   SIZE_T attr_size = 0;
   HANDLE inherit[3];
   DWORD inherit_flags[3], n_inherit = 0, marked = 0, flags = 0, error;
-  BOOL redirect = (fd_in >= 0 || fd_out >= 0 || fd_err >= 0);
   char *cmdline;
   int i, slot = -1;
   HANDLE waiter;
 
-  (void)path; /* argv[0] is resolved by CreateProcess like execvp() would */
-  cmdline = build_command_line(argv);
+  cmdline = win_build_command_line(argv);
   if (!cmdline)
     return -1;
 
@@ -613,13 +733,6 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
   si.StartupInfo.cb = sizeof(si);
 
   if (redirect) {
-    HANDLE std_in = GetStdHandle(STD_INPUT_HANDLE);
-    HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
-    HANDLE std_err = GetStdHandle(STD_ERROR_HANDLE);
-
-    if (fd_in >= 0) std_in = std_handle_for(fd_in);
-    if (fd_out >= 0) std_out = std_handle_for(fd_out);
-    if (fd_err >= 0) std_err = std_handle_for(fd_err);
     inherit[n_inherit++] = std_in;
     if (std_out != std_in)
       inherit[n_inherit++] = std_out;
@@ -720,6 +833,267 @@ pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int
   return (pid_t)pi.dwProcessId;
 }
 
+/* Windows cannot run "#!" scripts. When argv[0] names a script, return a
+ * new argument vector (release with free()) that starts its interpreter:
+ * "#!/usr/bin/perl -w" runs "perl -w script", and "#!/usr/bin/env python3"
+ * runs "python3 script". The interpreter is found through PATH. */
+static char **shebang_argv(char *const argv[])
+{
+  char found[MAX_PATH], line[512], *interp, *rest, *end, *base, **out, *text;
+  FILE *file;
+  int argc = 0, n = 0, i;
+
+  if (!argv[0] || !SearchPathA(NULL, argv[0], NULL, sizeof(found), found, NULL))
+    return NULL;
+  file = fopen(found, "rb");
+  if (!file)
+    return NULL;
+  end = fgets(line, sizeof(line), file);
+  fclose(file);
+  if (!end || line[0] != '#' || line[1] != '!')
+    return NULL;
+  line[strcspn(line, "\r\n")] = '\0';
+
+  interp = line + 2 + strspn(line + 2, " \t");
+  rest = interp + strcspn(interp, " \t");
+  if (*rest)
+    *rest++ = '\0';
+  rest += strspn(rest, " \t");
+  base = interp;
+  for (end = interp; *end; end++)
+    if (*end == '/' || *end == '\\')
+      base = end + 1;
+  if (!strcmp(base, "env") && *rest) {
+    interp = rest;
+    rest = interp + strcspn(interp, " \t");
+    if (*rest)
+      *rest++ = '\0';
+    rest += strspn(rest, " \t");
+    base = interp;
+  }
+  if (!*interp)
+    return NULL;
+  if (base != interp && base[0])
+    interp = base;
+  /* Strip trailing blanks from the single optional argument. */
+  for (end = rest + strlen(rest); end > rest && (end[-1] == ' ' || end[-1] == '\t'); end--)
+    end[-1] = '\0';
+
+  while (argv[argc])
+    argc++;
+  out = (char **)malloc((argc + 4) * sizeof(*out) + strlen(interp) + strlen(rest) + 2);
+  if (!out)
+    return NULL;
+  text = (char *)(out + argc + 4);
+  out[n++] = text;
+  strcpy(text, interp);
+  text += strlen(interp) + 1;
+  if (*rest) {
+    out[n++] = text;
+    strcpy(text, rest);
+  }
+  for (i = 0; i < argc; i++)
+    out[n++] = argv[i];
+  out[n] = NULL;
+  return out;
+}
+
+static pid_t spawn_handles(char *const argv[], BOOL redirect,
+                           HANDLE std_in, HANDLE std_out, HANDLE std_err)
+{
+  char **script = shebang_argv(argv);
+  pid_t pid = spawn_argv(script ? script : argv, redirect, std_in, std_out, std_err);
+  int saved = errno;
+
+  free(script);
+  errno = saved;
+  return pid;
+}
+
+pid_t win_spawn(const char *path, char *const argv[], int fd_in, int fd_out, int fd_err)
+{
+  BOOL redirect = (fd_in >= 0 || fd_out >= 0 || fd_err >= 0);
+
+  (void)path; /* argv[0] is resolved by CreateProcess like execvp() would */
+  return spawn_handles(argv, redirect,
+                       fd_in >= 0 ? std_handle_for(fd_in) : GetStdHandle(STD_INPUT_HANDLE),
+                       fd_out >= 0 ? std_handle_for(fd_out) : GetStdHandle(STD_OUTPUT_HANDLE),
+                       fd_err >= 0 ? std_handle_for(fd_err) : GetStdHandle(STD_ERROR_HANDLE));
+}
+
+/* ---- child with ordinary standard I/O --------------------------------- */
+
+/* A duplicated socket shared by the bridge threads that use it. */
+struct bridge_sock {
+  SOCKET sock;
+  volatile LONG refs;
+};
+
+struct bridge {
+  struct bridge_sock *bs;
+  HANDLE pipe;
+};
+
+static void bridge_sock_release(struct bridge_sock *bs)
+{
+  if (InterlockedDecrement(&bs->refs) == 0) {
+    closesocket(bs->sock);
+    free(bs);
+  }
+}
+
+/* Child output (pipe) -> server (socket). */
+static DWORD WINAPI bridge_pipe_to_sock(LPVOID arg)
+{
+  struct bridge *b = (struct bridge *)arg;
+  char buf[4096];
+  DWORD got, off;
+  int sent;
+
+  while (ReadFile(b->pipe, buf, sizeof(buf), &got, NULL)) {
+    for (off = 0; off < got; off += (DWORD)sent) {
+      sent = send(b->bs->sock, buf + off, (int)(got - off), 0);
+      if (sent <= 0)
+        goto done;
+    }
+  }
+done:
+  CloseHandle(b->pipe);
+  shutdown(b->bs->sock, SD_SEND);
+  bridge_sock_release(b->bs);
+  free(b);
+  return 0;
+}
+
+/* Server (socket) -> child input (pipe). */
+static DWORD WINAPI bridge_sock_to_pipe(LPVOID arg)
+{
+  struct bridge *b = (struct bridge *)arg;
+  char buf[4096];
+  DWORD written, off;
+  int got;
+
+  while ((got = recv(b->bs->sock, buf, sizeof(buf), 0)) > 0) {
+    for (off = 0; off < (DWORD)got; off += written) {
+      if (!WriteFile(b->pipe, buf + off, (DWORD)got - off, &written, NULL))
+        goto done;
+    }
+  }
+done:
+  CloseHandle(b->pipe); /* the child sees end-of-file on its stdin */
+  bridge_sock_release(b->bs);
+  free(b);
+  return 0;
+}
+
+/* Start a bridge thread; it owns \a pipe and one reference to \a bs. */
+static int bridge_start(struct bridge_sock *bs, HANDLE pipe, int to_pipe)
+{
+  struct bridge *b = (struct bridge *)malloc(sizeof(*b));
+  HANDLE thread;
+
+  if (b) {
+    b->bs = bs;
+    b->pipe = pipe;
+    thread = CreateThread(NULL, 0, to_pipe ? bridge_sock_to_pipe : bridge_pipe_to_sock,
+                          b, 0, NULL);
+    if (thread) {
+      CloseHandle(thread);
+      return 1;
+    }
+    free(b);
+  }
+  CloseHandle(pipe);
+  bridge_sock_release(bs);
+  return 0;
+}
+
+static struct bridge_sock *bridge_sock_dup(SOCKET s, LONG refs)
+{
+  WSAPROTOCOL_INFOW info;
+  struct bridge_sock *bs;
+
+  if (WSADuplicateSocketW(s, GetCurrentProcessId(), &info) != 0)
+    return NULL;
+  bs = (struct bridge_sock *)malloc(sizeof(*bs));
+  if (!bs)
+    return NULL;
+  bs->sock = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO,
+                        &info, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+  if (bs->sock == INVALID_SOCKET) {
+    free(bs);
+    return NULL;
+  }
+  bs->refs = refs;
+  return bs;
+}
+
+pid_t win_spawn_piped(const char *path, char *const argv[], int fd_io, int fd_err)
+{
+  SOCKET s_io = win_sock_get(fd_io), s_err = win_sock_get(fd_err);
+  struct bridge_sock *io = NULL, *err = NULL;
+  HANDLE in_r = NULL, in_w = NULL, out_r = NULL, out_w = NULL, err_r = NULL, err_w = NULL;
+  pid_t pid;
+  int saved;
+
+  (void)path; /* argv[0] is resolved by CreateProcess like execvp() would */
+  if (s_io == INVALID_SOCKET || s_err == INVALID_SOCKET) {
+    errno = EBADF;
+    return -1;
+  }
+  io = bridge_sock_dup(s_io, 2);
+  err = bridge_sock_dup(s_err, 1);
+  if (!io || !err || !CreatePipe(&in_r, &in_w, NULL, 0) ||
+      !CreatePipe(&out_r, &out_w, NULL, 0) || !CreatePipe(&err_r, &err_w, NULL, 0)) {
+    saved = io && err ? spawn_errno(GetLastError()) : EMFILE;
+    goto fail;
+  }
+
+  pid = spawn_handles(argv, TRUE, in_r, out_w, err_w);
+  saved = errno;
+  CloseHandle(in_r);
+  CloseHandle(out_w);
+  CloseHandle(err_w);
+  if (pid < 0) {
+    in_r = out_w = err_w = NULL;
+    goto fail;
+  }
+
+  /* Each bridge owns its pipe end; a failure to start one stops the child. */
+  if (!bridge_start(io, out_r, 0)) {
+    bridge_sock_release(io);
+    CloseHandle(in_w);
+    bridge_start(err, err_r, 0);
+    win_kill(pid, SIGTERM);
+    errno = EAGAIN;
+    return -1;
+  }
+  if (!bridge_start(io, in_w, 1)) {
+    bridge_start(err, err_r, 0);
+    win_kill(pid, SIGTERM);
+    errno = EAGAIN;
+    return -1;
+  }
+  if (!bridge_start(err, err_r, 0)) {
+    win_kill(pid, SIGTERM);
+    errno = EAGAIN;
+    return -1;
+  }
+  return pid;
+
+fail:
+  if (in_r) CloseHandle(in_r);
+  if (in_w) CloseHandle(in_w);
+  if (out_r) CloseHandle(out_r);
+  if (out_w) CloseHandle(out_w);
+  if (err_r) CloseHandle(err_r);
+  if (err_w) CloseHandle(err_w);
+  if (io) { closesocket(io->sock); free(io); }
+  if (err) { closesocket(err->sock); free(err); }
+  errno = saved;
+  return -1;
+}
+
 pid_t win_waitpid(pid_t pid, int *status, int options)
 {
   int i;
@@ -775,8 +1149,7 @@ int win_kill(pid_t pid, int sig)
     }
   }
   LeaveCriticalSection(&child_lock);
-  errno = ESRCH;
-  return -1;
+  return kill_other_process(pid, sig);
 }
 
 /* ---- pid file locking ------------------------------------------------- */
@@ -888,10 +1261,11 @@ void syslog(int priority, const char *fmt, ...)
   char line[1100];
   va_list ap;
 
-  (void)priority;
   va_start(ap, fmt);
   vsnprintf(msg, sizeof(msg), fmt, ap);
   va_end(ap);
+  if (win_eventlog_write(priority, msg))
+    return;
   snprintf(line, sizeof(line), "%s: %s\n", syslog_ident, msg);
   OutputDebugStringA(line);
 }

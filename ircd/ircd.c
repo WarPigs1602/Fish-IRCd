@@ -101,7 +101,8 @@ enum {
   BOOT_TTY   = 2,  /**< Stay connected to TTY. */
   BOOT_CHKCONF = 4, /**< Exit after reading configuration file. */
 #ifdef _WIN32
-  BOOT_WIN_CHILD = 8 /**< Already detached by the Windows parent process. */
+  BOOT_WIN_CHILD = 8, /**< Already detached by the Windows parent process. */
+  BOOT_WIN_SERVICE = 16 /**< Started by the Windows Service Control Manager. */
 #endif
 };
 
@@ -127,6 +128,8 @@ static const char *spath         = SPATH;
 static char   *dbg_client;                /**< Client specifier for chkconf */
 #ifdef _WIN32
 static char initial_directory[32768];
+/** Name of the Windows service when started with -S. */
+static const char *service_name = FISH_SERVICE_NAME;
 #endif
 
 static struct Timer connect_timer; /**< timer structure for try_connections() */
@@ -201,8 +204,19 @@ void server_restart(const char *message)
   /* No exec(): release the pid file lock, start the new image and leave. */
   if (thisServer.pid_fd >= 0)
     close(thisServer.pid_fd);
-  if (win_spawn_server(spath, thisServer.argv, initial_directory,
-                       !!(thisServer.bootopt & BOOT_WIN_CHILD)))
+  if (thisServer.bootopt & BOOT_WIN_SERVICE) {
+    /* The service must stop first; a helper then starts it again. */
+    char *helper_args[4];
+
+    helper_args[0] = thisServer.argv[0];
+    helper_args[1] = "--restart-service";
+    helper_args[2] = (char *)service_name;
+    helper_args[3] = NULL;
+    if (win_spawn_server(spath, helper_args, initial_directory, 1))
+      exit(0);
+  }
+  else if (win_spawn_server(spath, thisServer.argv, initial_directory,
+                            !!(thisServer.bootopt & BOOT_WIN_CHILD)))
     exit(0);
   {
     DWORD error = GetLastError();
@@ -533,7 +547,7 @@ static void check_pings(struct Event* ev) {
  */
 static void parse_command_line(int argc, char** argv) {
 #ifdef _WIN32
-  const char *options = "d:f:h:nktvx:c:W";
+  const char *options = "d:f:h:nktvx:c:WS:";
 #else
   const char *options = "d:f:h:nktvx:c:";
 #endif
@@ -555,6 +569,8 @@ static void parse_command_line(int argc, char** argv) {
     case 't':  thisServer.bootopt |= BOOT_TTY;         break;
 #ifdef _WIN32
     case 'W':  thisServer.bootopt |= BOOT_WIN_CHILD;   break;
+    case 'S':  thisServer.bootopt |= BOOT_WIN_SERVICE | BOOT_WIN_CHILD;
+               service_name = optarg;                  break;
 #endif
     case 'd':  dpath      = optarg;                    break;
     case 'f':  configfile = optarg;                    break;
@@ -606,6 +622,13 @@ static void parse_command_line(int argc, char** argv) {
              "\n -c clispec\t search for client/kill blocks matching client"
              "\n\t\t clispec is comma-separated list of user@host,"
              "\n\t\t user@ip, $Rrealname, and port number"
+#ifdef _WIN32
+             "\n\nWindows service management (run from an elevated prompt):"
+             "\n --install-service [name] [options]\t install an automatic service"
+             "\n --uninstall-service [name]\t\t stop and remove the service"
+             "\n\nSignal a running server (like kill on Unix):"
+             "\n --signal hup|int|term [pid | pidfile]\t hup reloads the configuration"
+#endif
              "\n\nServer not started.\n");
       exit(1);
     }
@@ -719,6 +742,156 @@ static int set_userid_if_needed(void) {
 }
 
 
+#ifdef _WIN32
+/** Handle the service management commands, which replace normal startup.
+ * @param[in] argc Number of arguments in \a argv.
+ * @param[in] argv Arguments; argv[1] is the management command.
+ * @return Process exit status.
+ */
+static int service_command(int argc, char **argv) {
+  const char *command = argv[1];
+  const char *name = FISH_SERVICE_NAME;
+  char **args;
+  char path[32768];
+  int next = 2, count = 0, i;
+  unsigned long error;
+
+  if (next < argc && argv[next][0] != '-')
+    name = argv[next++];
+
+  if (!strcmp(command, "--uninstall-service")) {
+    error = win_service_uninstall(name);
+    if (error) {
+      fprintf(stderr, "Unable to remove service %s: %s\n", name,
+              win_error_message(error));
+      return 1;
+    }
+    printf("Service %s removed.\n", name);
+    return 0;
+  }
+
+  if (!strcmp(command, "--restart-service")) {
+    error = win_service_restart_helper(name);
+    if (error) {
+      fprintf(stderr, "Unable to restart service %s: %s\n", name,
+              win_error_message(error));
+      return 1;
+    }
+    return 0;
+  }
+
+  /* The service starts in the system directory, so paths must be absolute. */
+  args = malloc((argc + 1) * sizeof(*args));
+  if (!args) {
+    fprintf(stderr, "Out of memory\n");
+    return 2;
+  }
+  for (i = next; i < argc; i++) {
+    if (!strcmp(argv[i], "-d") && i + 1 < argc) {
+      if (!_fullpath(path, argv[i + 1], sizeof(path))) {
+        fprintf(stderr, "Invalid data directory %s\n", argv[i + 1]);
+        return 2;
+      }
+      args[count++] = argv[i];
+      args[count] = _strdup(path);
+      if (!args[count]) {
+        fprintf(stderr, "Out of memory\n");
+        return 2;
+      }
+      count++;
+      i++;
+    }
+    else if (!strncmp(argv[i], "-d", 2) && argv[i][2]) {
+      char *value;
+
+      if (!_fullpath(path, argv[i] + 2, sizeof(path)) ||
+          !(value = malloc(strlen(path) + 3))) {
+        fprintf(stderr, "Invalid data directory %s\n", argv[i] + 2);
+        return 2;
+      }
+      sprintf(value, "-d%s", path);
+      args[count++] = value;
+    }
+    else
+      args[count++] = argv[i];
+  }
+  args[count] = NULL;
+
+  error = win_service_install(name, spath, args);
+  if (error) {
+    fprintf(stderr, "Unable to install service %s: %s\n", name,
+            win_error_message(error));
+    return 1;
+  }
+  printf("Service %s installed. Start it with: net start %s\n", name, name);
+  return 0;
+}
+
+/** Send a signal to a running server, like "kill -HUP `cat ircd.pid`".
+ * @param[in] argc Number of arguments in \a argv.
+ * @param[in] argv Arguments; argv[1] is --signal.
+ * @return Process exit status.
+ */
+static int signal_command(int argc, char **argv) {
+  static const struct { const char *name; int sig; } signals[] = {
+    { "hup", SIGHUP }, { "rehash", SIGHUP },
+    { "int", SIGINT }, { "term", SIGTERM }, { "stop", SIGTERM }
+  };
+  char path[32768];
+  char *end;
+  long pid = 0;
+  int sig = 0;
+  size_t i;
+
+  if (argc < 3 || argc > 4) {
+    fprintf(stderr, "Usage: %s --signal hup|int|term [pid | pidfile]\n"
+            "hup (or rehash) reloads the configuration; int and term (or "
+            "stop) stop the server.\nWithout a target, ircd.pid in the data "
+            "directory is read.\n", argv[0]);
+    return 1;
+  }
+  for (i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+    if (!_stricmp(argv[2], signals[i].name))
+      sig = signals[i].sig;
+  if (!sig) {
+    fprintf(stderr, "Unknown signal %s\n", argv[2]);
+    return 1;
+  }
+
+  if (argc > 3) {
+    pid = strtol(argv[3], &end, 10);
+    snprintf(path, sizeof(path), "%s", argv[3]);
+    if (*end || argv[3] == end)
+      pid = 0;
+  }
+  else
+    snprintf(path, sizeof(path), "%s\\ircd.pid", dpath);
+
+  if (pid <= 0) {
+    FILE *file = fopen(path, "r");
+
+    if (!file) {
+      fprintf(stderr, "Unable to open %s: %s\n", path, strerror(errno));
+      return 1;
+    }
+    if (fscanf(file, "%ld", &pid) != 1)
+      pid = 0;
+    fclose(file);
+    if (pid <= 0) {
+      fprintf(stderr, "%s does not contain a process ID\n", path);
+      return 1;
+    }
+  }
+
+  if (kill((pid_t)pid, sig)) {
+    fprintf(stderr, "Unable to signal process %ld: %s\n", pid,
+            strerror(errno));
+    return 1;
+  }
+  return 0;
+}
+#endif
+
 /*----------------------------------------------------------------------------
  * main - entrypoint
  *
@@ -749,6 +922,12 @@ int main(int argc, char **argv) {
             (unsigned long)GetLastError());
     return 2;
   }
+  if (argc > 1 && (!strcmp(argv[1], "--install-service") ||
+                   !strcmp(argv[1], "--uninstall-service") ||
+                   !strcmp(argv[1], "--restart-service")))
+    return service_command(argc, argv);
+  if (argc > 1 && !strcmp(argv[1], "--signal"))
+    return signal_command(argc, argv);
 #endif
   CurrentTime = time(NULL);
 
@@ -772,6 +951,18 @@ int main(int argc, char **argv) {
   cli_fd(&me) = -1;
 
   parse_command_line(argc, argv);
+
+#ifdef _WIN32
+  if (thisServer.bootopt & BOOT_WIN_SERVICE) {
+    unsigned long error = win_service_connect(service_name);
+    if (error) {
+      fprintf(stderr, "Unable to connect to the service control manager: %s\n"
+              "-S is used by the service created with --install-service.\n",
+              win_error_message(error));
+      return 2;
+    }
+  }
+#endif
 
   if (chdir(dpath)) {
     fprintf(stderr, "Fail: Cannot chdir(%s): %s, check DPATH\n", dpath, strerror(errno));
@@ -916,6 +1107,9 @@ int main(int argc, char **argv) {
   Debug((DEBUG_NOTICE, "Server ready..."));
   log_write(LS_SYSTEM, L_NOTICE, 0, "Server Ready");
 
+#ifdef _WIN32
+  win_service_running();
+#endif
   event_loop();
 
   return 0;

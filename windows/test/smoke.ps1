@@ -186,6 +186,22 @@ try {
     if (-not $invalid.HasExited) { Stop-Process -Id $invalid.Id -Force }
     $invalid.Dispose()
   }
+  $serviceInfo = New-Object Diagnostics.ProcessStartInfo
+  $serviceInfo.FileName = $Exe
+  $serviceInfo.Arguments = "-S FishIRCdSmoke -d `"$relativeDir`" -f ircd.conf"
+  $serviceInfo.WorkingDirectory = $WorkDir
+  $serviceInfo.UseShellExecute = $false
+  $serviceInfo.CreateNoWindow = $true
+  $serviceInfo.RedirectStandardError = $true
+  $serviceProbe = [Diagnostics.Process]::Start($serviceInfo)
+  try {
+    if (-not $serviceProbe.WaitForExit(40000)) { throw 'Service mode outside the SCM did not exit' }
+    Check ($serviceProbe.ExitCode -eq 2 -and $serviceProbe.StandardError.ReadToEnd() -match 'service control manager') `
+      'service mode requires the service control manager'
+  } finally {
+    if (-not $serviceProbe.HasExited) { Stop-Process -Id $serviceProbe.Id -Force }
+    $serviceProbe.Dispose()
+  }
   $background = Start-Process -FilePath $Exe -ArgumentList (@('-n', '-d', "`"$relativeDir`"", '-f', 'ircd.conf') + $debugArgs) `
     -WorkingDirectory $WorkDir -PassThru -WindowStyle Hidden
   $client = Wait-BackgroundClient 'fgrestart'
@@ -248,8 +264,19 @@ try {
   Check ((Read-Until $client ' 376 | 422 ') -match ' 001 ') 'restarted detached server accepts clients'
   $client.W.WriteLine('OPER oper oper')
   Check ((Read-Until $client ' 381 | 491 | 464 ') -match ' 381 ') 'restarted server OPER'
-  $client.W.WriteLine('DIE')
-  Check ($background.WaitForExit(10000)) 'DIE stops detached server'
+  & $Exe --signal hup $pidFile
+  Check ($LASTEXITCODE -eq 0) '--signal hup reaches the detached server'
+  $client.W.WriteLine('PING :after-hup')
+  Check ((Read-Until $client 'after-hup') -match 'PONG') 'server keeps running after --signal hup'
+  & $Exe --signal term $pidFile
+  Check ($LASTEXITCODE -eq 0) '--signal term reaches the detached server'
+  Check ($background.WaitForExit(10000)) '--signal term stops detached server'
+  $previousPreference = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  $null = & $Exe --signal term $pidFile 2>&1
+  $staleExit = $LASTEXITCODE
+  $ErrorActionPreference = $previousPreference
+  Check ($staleExit -ne 0) '--signal fails for a stopped server'
   $client.Client.Close()
 } catch {
   Write-Host "ERROR: $($_.Exception.Message)"

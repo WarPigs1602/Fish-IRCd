@@ -3,7 +3,10 @@
 #include "regex.h"
 #include "win32_compat.h"
 
+#include <fcntl.h>
+#include <io.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -76,6 +79,14 @@ static void test_errno(void)
   CHECK(win_wsa_to_errno(WSAECONNREFUSED) == ECONNREFUSED);
   CHECK(win_wsa_to_errno(WSAECONNRESET) == ECONNRESET);
   CHECK(strcmp(strerror(ECONNREFUSED), "Connection refused") == 0);
+}
+
+static void test_service_name_validation(void)
+{
+  CHECK(win_service_connect("") == ERROR_INVALID_NAME);
+  CHECK(win_service_install("", "ircd.exe", NULL) == ERROR_INVALID_NAME);
+  CHECK(win_service_uninstall(NULL) == ERROR_INVALID_NAME);
+  CHECK(win_service_restart_helper("") == ERROR_INVALID_NAME);
 }
 
 static void test_fd_table(void)
@@ -256,42 +267,185 @@ static void test_spawn_redirect(void)
   close(err[0]);
 }
 
+static void test_spawn_piped(void)
+{
+  char exe[MAX_PATH], buf[32] = "";
+  char *argv[] = { exe, "--stdio-plain", NULL };
+  char *missing[] = { "fish-ircd-nonexistent-iauth.exe", NULL };
+  int io[2], err[2], status = -1, i;
+  pid_t pid, got = 0;
+  DWORD len = GetModuleFileNameA(NULL, exe, sizeof(exe));
+
+  CHECK(len > 0 && len < sizeof(exe));
+  if (!len || len >= sizeof(exe))
+    return;
+  CHECK(socket_pair(io));
+  if (io[0] < 0)
+    return;
+  CHECK(socket_pair(err));
+  if (err[0] < 0) {
+    close(io[0]); close(io[1]);
+    return;
+  }
+  CHECK(win_spawn_piped(missing[0], missing, io[1], err[1]) == -1 && errno == ENOENT);
+  pid = win_spawn_piped(exe, argv, io[1], err[1]);
+  close(io[1]);
+  close(err[1]);
+  CHECK(pid > 0);
+  if (pid > 0) {
+    CHECK(write(io[0], "hello\n", 6) == 6);
+    CHECK(read_exact(io[0], buf, 3) && memcmp(buf, "ok\n", 3) == 0);
+    CHECK(read_exact(err[0], buf, 4) && memcmp(buf, "err\n", 4) == 0);
+    /* Closing our side must give the child end-of-file on its stdin. */
+    CHECK(shutdown(win_sock_get(io[0]), SD_SEND) == 0);
+    CHECK(read(io[0], buf, sizeof(buf)) == 0);
+    for (i = 0; i < 100 && got == 0; i++) {
+      Sleep(50);
+      got = waitpid(pid, &status, WNOHANG);
+    }
+    CHECK(got == pid && status == 0);
+    if (got == 0)
+      win_kill(pid, SIGTERM);
+  }
+  close(io[0]);
+  close(err[0]);
+}
+
+static volatile LONG signal_count;
+
+static void count_signal(int sig)
+{
+  (void)sig;
+  InterlockedIncrement(&signal_count);
+}
+
+static void test_binary_files(void)
+{
+  char path[MAX_PATH];
+  long size = -1;
+  FILE *file;
+  int fd;
+
+  snprintf(path, sizeof(path), "compat_t_binary_%lu.tmp",
+           (unsigned long)GetCurrentProcessId());
+  fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+  CHECK(fd >= 0);
+  if (fd < 0)
+    return;
+  CHECK(write(fd, "a\nb\n", 4) == 4);
+  close(fd);
+  file = fopen(path, "rb");
+  if (file) {
+    fseek(file, 0, SEEK_END);
+    size = ftell(file);
+    fclose(file);
+  }
+  CHECK(size == 4);
+  remove(path);
+}
+
+static void test_remote_signal(void)
+{
+  char exe[MAX_PATH], pid_arg[16];
+  char *argv[] = { exe, "--kill-check", pid_arg, "1", NULL };
+  struct sigaction act;
+  pid_t pid, got = 0;
+  int status = -1, i;
+  DWORD len = GetModuleFileNameA(NULL, exe, sizeof(exe));
+
+  CHECK(len > 0 && len < sizeof(exe));
+  if (!len || len >= sizeof(exe))
+    return;
+  act.sa_handler = count_signal;
+  act.sa_flags = 0;
+  sigemptyset(&act.sa_mask);
+  CHECK(sigaction(SIGHUP, &act, NULL) == 0);
+  snprintf(pid_arg, sizeof(pid_arg), "%lu", (unsigned long)GetCurrentProcessId());
+  pid = win_spawn(exe, argv, -1, -1, -1);
+  CHECK(pid > 0);
+  for (i = 0; i < 100 && got == 0; i++) {
+    Sleep(50);
+    got = waitpid(pid, &status, WNOHANG);
+  }
+  CHECK(got == pid && status == 0);
+  for (i = 0; i < 100 && signal_count == 0; i++)
+    Sleep(50);
+  CHECK(signal_count == 1);
+  /* A process without signal events cannot be signalled. */
+  CHECK(kill((pid_t)0x7ffffff0, SIGHUP) == -1 && errno == ESRCH);
+}
+
+static void test_spawn_script(void)
+{
+  char exe[MAX_PATH], dir[MAX_PATH], script[MAX_PATH] = "", out[MAX_PATH + 8];
+  char path[32768], result[16] = "", *name, *dot;
+  char *argv[] = { script, "shebang-arg", NULL };
+  DWORD len = GetModuleFileNameA(NULL, exe, sizeof(exe));
+  FILE *file;
+  int i;
+
+  if (!len || len >= sizeof(exe) || !GetTempPathA(sizeof(dir), dir) ||
+      !GetTempFileNameA(dir, "fis", 0, script))
+    return;
+  name = strrchr(exe, '\\');
+  CHECK(name != NULL);
+  if (!name)
+    return;
+  *name++ = '\0';
+  dot = strrchr(name, '.');
+  if (dot)
+    *dot = '\0';
+  /* The interpreter is looked up through PATH, as "env" would do. */
+  snprintf(path, sizeof(path), "PATH=%s;%s", exe, getenv("PATH") ? getenv("PATH") : "");
+  _putenv(path);
+  file = fopen(script, "wb");
+  CHECK(file != NULL);
+  if (!file)
+    return;
+  fprintf(file, "#! /usr/bin/env %s\n", name);
+  fclose(file);
+  snprintf(out, sizeof(out), "%s.out", script);
+  CHECK(win_spawn(script, argv, -1, -1, -1) > 0);
+  for (i = 0; i < 100; i++) {
+    file = fopen(out, "r");
+    if (file) {
+      if (fgets(result, sizeof(result), file)) {
+        fclose(file);
+        break;
+      }
+      fclose(file);
+    }
+    Sleep(50);
+  }
+  CHECK(strcmp(result, "ok") == 0);
+  Sleep(200);
+  DeleteFileA(out);
+  DeleteFileA(script);
+}
+
 static int iauth_stub(const char *marker)
 {
-  SOCKET in = (SOCKET)GetStdHandle(STD_INPUT_HANDLE);
-  SOCKET out = (SOCKET)GetStdHandle(STD_OUTPUT_HANDLE);
-  WSADATA wsa;
   FILE *file;
-  char line[1024], ip[128], reply[256];
-  int used = 0, id, port;
+  char line[1024], ip[128];
+  int id, port;
 
-  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
-    return 1;
   file = fopen(marker, "w");
   if (!file)
     return 1;
-  if ((send)(out, "O R\n", 4, 0) != 4) {
-    fclose(file);
-    return 1;
-  }
-  while (used < (int)sizeof(line) - 1 && recv(in, line + used, 1, 0) == 1) {
-    if (line[used++] != '\n')
-      continue;
-    line[used] = '\0';
+  /* Ordinary C standard I/O, as any IAuth program would use. */
+  fputs("O R\n", stdout);
+  fflush(stdout);
+  while (fgets(line, sizeof(line), stdin)) {
     if (strncmp(line, "-1 M ", 5) == 0) {
       fputs("ready\n", file);
       fflush(file);
     }
     if (sscanf(line, "%d C %127s %d", &id, ip, &port) == 3) {
-      int len = snprintf(reply, sizeof(reply), "D %d %s %d\n", id, ip, port);
       fputs("client\n", file);
       fflush(file);
-      if (len < 0 || len >= (int)sizeof(reply) || (send)(out, reply, len, 0) != len) {
-        fclose(file);
-        return 1;
-      }
+      printf("D %d %s %d\n", id, ip, port);
+      fflush(stdout);
     }
-    used = 0;
   }
   return fclose(file) == 0 ? 0 : 1;
 }
@@ -300,6 +454,31 @@ int main(int argc, char **argv)
 {
   if (argc == 3 && strcmp(argv[1], "--iauth-stub") == 0)
     return iauth_stub(argv[2]);
+  if (argc == 3 && strcmp(argv[2], "shebang-arg") == 0) {
+    char out[MAX_PATH + 8];
+    FILE *file;
+
+    snprintf(out, sizeof(out), "%s.out", argv[1]);
+    file = fopen(out, "w");
+    if (!file)
+      return 1;
+    fputs("ok", file);
+    return fclose(file) == 0 ? 0 : 1;
+  }
+  if (argc == 2 && strcmp(argv[1], "--stdio-plain") == 0) {
+    char input[32];
+
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    if (!fgets(input, sizeof(input), stdin) || strcmp(input, "hello\n") != 0)
+      return 1;
+    fputs("ok\n", stdout);
+    fflush(stdout);
+    fputs("err\n", stderr);
+    fflush(stderr);
+    while (fgets(input, sizeof(input), stdin)) {}
+    return 0;
+  }
   if (argc == 2 && strcmp(argv[1], "--stdio-check") == 0) {
     char input[32];
     SOCKET in = (SOCKET)GetStdHandle(STD_INPUT_HANDLE);
@@ -334,13 +513,22 @@ int main(int argc, char **argv)
       fputs("bad", file);
     return fclose(file) == 0 ? 0 : 1;
   }
+  if (argc == 4 && strcmp(argv[1], "--kill-check") == 0) {
+    win_compat_init();
+    return kill((pid_t)atol(argv[2]), atoi(argv[3])) == 0 ? 0 : 1;
+  }
   win_compat_init();
   test_regex();
   test_errno();
+  test_service_name_validation();
   test_fd_table();
+  test_binary_files();
+  test_remote_signal();
   test_spawn();
   test_spawn_server();
   test_spawn_redirect();
+  test_spawn_piped();
+  test_spawn_script();
   if (failures)
     printf("%d check(s) failed\n", failures);
   else

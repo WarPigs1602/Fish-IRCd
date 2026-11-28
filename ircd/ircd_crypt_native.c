@@ -41,17 +41,48 @@
 #endif
 
 #ifdef _WIN32
-/* Windows has no crypt(): the native mechanism is not registered and the
- * fallback for untagged passwords can never match. */
+/* Windows has no crypt(): traditional DES crypt() is provided by OpenSSL,
+ * which is always linked for the other password mechanisms. */
+# define OPENSSL_SUPPRESS_DEPRECATED
+# include <openssl/des.h>
+
 const char* ircd_crypt_native(const char* key, const char* salt)
 {
+ static char result[32];
+
  assert(NULL != key);
  assert(NULL != salt);
- return "";
+
+ /* DES_fcrypt() needs a two character salt from the crypt alphabet. */
+ if (!salt[0] || !salt[1] || !strchr("./0123456789"
+     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", salt[0]) ||
+     !strchr("./0123456789"
+     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", salt[1]))
+  return NULL;
+ if (NULL == DES_fcrypt(key, salt, result))
+  return NULL;
+ return result;
 }
 
+/* register ourself with the list of crypt mechanisms */
 void ircd_register_crypt_native(void)
 {
+ crypt_mech_t* crypt_mech;
+
+ if ((crypt_mech = (crypt_mech_t*)MyMalloc(sizeof(crypt_mech_t))) == NULL)
+ {
+  Debug((DEBUG_MALLOC, "Could not allocate space for crypt_native"));
+  return;
+ }
+
+ crypt_mech->mechname = "native";
+ crypt_mech->shortname = "crypt_native";
+ crypt_mech->description = "Traditional DES crypt() mechanism (OpenSSL).";
+ crypt_mech->crypt_function = &ircd_crypt_native;
+ crypt_mech->crypt_token = "$CRYPT$";
+ crypt_mech->crypt_token_size = 7;
+
+ ircd_crypt_register_mech(crypt_mech);
 }
 #else
 
