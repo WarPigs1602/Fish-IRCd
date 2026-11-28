@@ -171,6 +171,7 @@ enum Flag
     FLAG_IPCHECK,                   /**< Added or updated IPregistry data */
     FLAG_IAUTH_STATS,               /**< Wanted IAuth statistics */
     FLAG_NEGOTIATING_TLS,           /**< TLS negotation ongoing */
+    FLAG_TLS_THROTTLED,             /**< TLS handshake for an IPCheck rejection */
     FLAG_EXEMPT_THROTTLE,           /**< exempt from input throttling (raised-maxflood class) */
 
     FLAG_LOCOP,                     /**< Local operator -- SRB */

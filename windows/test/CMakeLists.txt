@@ -82,4 +82,12 @@ if(FISH_POWERSHELL)
             -IAuthHelper "$<TARGET_FILE:compat_t>"
             -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/smoke"
             ${FISH_SMOKE_OPTIONS})
+  if(FISH_ENABLE_TLS)
+    add_test(NAME tls_prehandshake_rejection
+      COMMAND "${FISH_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass
+              -File "${CMAKE_CURRENT_SOURCE_DIR}/tls_rejection.ps1"
+              -Exe "$<TARGET_FILE:ircd>"
+              -CertDir "${CMAKE_SOURCE_DIR}/tests/docker/certs"
+              -WorkDir "${CMAKE_CURRENT_BINARY_DIR}/tls-rejection")
+  endif()
 endif()

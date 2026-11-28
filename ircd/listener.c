@@ -578,10 +578,16 @@ static void accept_connection(struct Event* ev)
       msg = "All connections in use";
       ++ServerStats->is_all_inuse;
     reject:
-      len = snprintf(msgbuf, sizeof(msgbuf), ":%s ERROR :%s\r\n",
-        cli_name(&me), msg);
-      if (len < sizeof(msgbuf))
-        send(fd, msgbuf, len, 0);
+      if (listener_tls(listener))
+        log_write(LS_SYSTEM, L_INFO, LOG_NOSNOTICE,
+                  "Rejecting connection before TLS handshake: %s", msg);
+      else
+      {
+        len = snprintf(msgbuf, sizeof(msgbuf), ":%s ERROR :%s\r\n",
+          cli_name(&me), msg);
+        if (len < sizeof(msgbuf))
+          send(fd, msgbuf, len, 0);
+      }
       close(fd);
       continue;
     }

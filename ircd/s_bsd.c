@@ -86,6 +86,11 @@ struct irc_sockaddr       VirtualHost_v4;
 struct irc_sockaddr       VirtualHost_v6;
 /** Temporary buffer for reading data from a peer. */
 static char               readbuf[SERVER_TCP_WINDOW];
+static unsigned int       tls_throttle_pending;
+
+/* Bound the TLS work performed for connections already rejected by IPCheck. */
+#define TLS_THROTTLE_MAX_PENDING 16
+#define THROTTLE_REASON "Your host is trying to (re)connect too fast -- throttled"
 
 /*
  * report_error text constants
@@ -454,6 +459,12 @@ void close_connection(struct Client *cptr)
 {
   struct ConfItem* aconf;
 
+  if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
+    assert(tls_throttle_pending > 0);
+    --tls_throttle_pending;
+    ClrFlag(cptr, FLAG_TLS_THROTTLED);
+  }
+
   if (IsServer(cptr)) {
     ServerStats->is_sv++;
     ServerStats->is_sbs += cli_sendB(cptr);
@@ -553,11 +564,21 @@ int net_close_unregistered_connections(struct Client* source)
  * @param listener Listening socket that received the connection.
  * @param fd File descriptor of new connection.
  */
-static void send_connection_error(int fd, const char *message)
+static void send_connection_error(struct Listener *listener, int fd, const char *message)
 {
   unsigned int count;
   unsigned int length = (unsigned int)strlen(message);
-  IOResult result = os_send_nonb(fd, message, length, &count);
+  IOResult result;
+
+  if (listener_tls(listener))
+  {
+    log_write(LS_SYSTEM, L_INFO, LOG_NOSNOTICE,
+              "Rejecting connection before TLS handshake: %.*s",
+              (int)strcspn(message, "\r\n"), message);
+    return;
+  }
+
+  result = os_send_nonb(fd, message, length, &count);
 
   if (result != IO_SUCCESS || count != length)
     log_write(LS_SYSTEM, L_WARNING, 0,
@@ -572,8 +593,7 @@ void add_connection(struct Listener* listener, int fd) {
   void               *tls;
 
   const char* const throttle_message =
-         "ERROR :Your host is trying to (re)connect too fast -- throttled\r\n";
-       /* 12345678901234567890123456789012345679012345678901234567890123456 */
+         "ERROR :" THROTTLE_REASON "\r\n";
   const char* const register_message =
          "ERROR :Unable to complete your registration\r\n";
   const char* const tls_required_message =
@@ -609,7 +629,7 @@ void add_connection(struct Listener* listener, int fd) {
     if (!tls)
     {
       ++ServerStats->is_bad_socket;
-      send_connection_error(fd, tls_required_message);
+      send_connection_error(listener, fd, tls_required_message);
       close(fd);
       return;
     }
@@ -635,11 +655,21 @@ void add_connection(struct Listener* listener, int fd) {
       if (!IPcheck_local_connect(&addr.addr, &next_target))
       {
         ++ServerStats->is_throttled;
-        send_connection_error(fd, throttle_message);
-        close(fd);
-        return;
+        if (tls && !listener_websocket(listener) &&
+            tls_throttle_pending < TLS_THROTTLE_MAX_PENDING)
+          SetFlag(new_client, FLAG_TLS_THROTTLED);
+        else
+        {
+          send_connection_error(listener, fd, throttle_message);
+          if (tls)
+            ircd_tls_close(tls, NULL);
+          free_client(new_client);
+          close(fd);
+          return;
+        }
       }
-      SetIPChecked(new_client);
+      else
+        SetIPChecked(new_client);
     }
   }
 
@@ -658,9 +688,12 @@ void add_connection(struct Listener* listener, int fd) {
   if (!socket_add(&(cli_socket(new_client)), client_sock_callback,
 		  (void*) cli_connect(new_client), SS_CONNECTED, 0, fd)) {
     ++ServerStats->is_bad_socket;
-    send_connection_error(fd, register_message);
+    send_connection_error(listener, fd, register_message);
+    if (tls)
+      ircd_tls_close(tls, NULL);
     close(fd);
     cli_fd(new_client) = -1;
+    free_client(new_client);
     return;
   }
   cli_freeflag(new_client) |= FREEFLAG_SOCKET;
@@ -676,6 +709,13 @@ void add_connection(struct Listener* listener, int fd) {
   }
 
   Count_newunknown(UserStats);
+  if (HasFlag(new_client, FLAG_TLS_THROTTLED))
+  {
+    ++tls_throttle_pending;
+    cli_freeflag(new_client) |= FREEFLAG_TIMER;
+    timer_add(&(cli_proc(new_client)), client_timer_callback, cli_connect(new_client),
+              TT_RELATIVE, TLS_HANDSHAKE_TIMEOUT);
+  }
   /* if we've made it this far we can put the client on the auth query pile */
   if (!IsTLS(new_client))
     start_auth(new_client);
@@ -1154,19 +1194,41 @@ static int tls_negotiate_client(struct Client *cptr, char **fmt, char **fallback
   return res;
 }
 
-/** Continue client setup after an inbound or outbound TLS handshake completes. */
-static void tls_handshake_succeeded(struct Client *cptr)
+static int finish_throttled_tls(struct Client *cptr)
 {
+  if (IsDead(cptr) || !MsgQLength(&(cli_sendQ(cptr)))) {
+    if (IsDead(cptr))
+      log_write(LS_SYSTEM, L_WARNING, LOG_NOSNOTICE,
+                "Unable to send TLS throttle rejection");
+    exit_client(cptr, cptr, cptr, THROTTLE_REASON);
+    return 1;
+  }
+  return 0;
+}
+
+/** Continue client setup after an inbound or outbound TLS handshake completes. */
+static int tls_handshake_succeeded(struct Client *cptr)
+{
+  if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
+    socket_events(&cli_socket(cptr), SOCK_ACTION_SET | SOCK_EVENT_WRITABLE);
+    sendrawto_one(cptr, "ERROR :%s", THROTTLE_REASON);
+    send_queued(cptr);
+    finish_throttled_tls(cptr);
+    return 0;
+  }
   if (IsConnecting(cptr)) {
     /* completed_connection() returns 0 when the link can no longer be set up
      * (e.g. the Connect block vanished on a rehash mid-handshake).  Exit the
      * client instead of leaving it half-initialized until the ping timeout,
      * matching the ET_CONNECT path. */
-    if (!completed_connection(cptr) && !IsDead(cptr))
+    if (!completed_connection(cptr) && !IsDead(cptr)) {
       exit_client(cptr, cptr, &me, "Connection setup failed");
+      return 0;
+    }
   }
   else if (!cli_auth(cptr))
     start_auth(cptr);
+  return 1;
 }
 
 /** Process events on a client socket.
@@ -1258,6 +1320,8 @@ static void client_sock_callback(struct Event* ev)
       list_next_channels(cptr);
     Debug((DEBUG_SEND, "Sending queued data to %C", cptr));
     send_queued(cptr);
+    if (HasFlag(cptr, FLAG_TLS_THROTTLED) && finish_throttled_tls(cptr))
+      return;
     break;
 
   case ET_READ: /* socket is readable */
@@ -1272,7 +1336,8 @@ static void client_sock_callback(struct Event* ev)
           break;
         }
         /* TLS negotiation succeeded */
-        tls_handshake_succeeded(cptr);
+        if (!tls_handshake_succeeded(cptr))
+          return;
       }
       if (read_packet(cptr, 1) == 0) /* error while reading packet */
         fallback = "EOF from client";
@@ -1327,6 +1392,13 @@ static void client_timer_callback(struct Event* ev)
     if (!con_freeflag(con) && !cptr)
       free_connection(con); /* client is being destroyed */
   } else {
+    if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
+      log_write(LS_SYSTEM, L_INFO, LOG_NOSNOTICE,
+                "TLS throttle rejection timed out");
+      SetFlag(cptr, FLAG_DEADSOCKET);
+      exit_client(cptr, cptr, cptr, THROTTLE_REASON);
+      return;
+    }
     Debug((DEBUG_LIST, "Client process timer for %C expired; processing",
 	   cptr));
     read_packet(cptr, 0); /* read_packet will re-add timer if needed */

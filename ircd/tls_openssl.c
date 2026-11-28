@@ -535,6 +535,11 @@ void *ircd_tls_accept(struct Listener *listener, int fd)
 {
   SSL *tls;
   SSL_CTX *ctx = server_ctx;
+  unsigned char session_context[] = "Fish-IRCd";
+
+  /* OpenSSL requires a session context for resumption with peer verification. */
+  session_context[sizeof(session_context) - 1] =
+    (unsigned char)ircd_tls_listener_trust_policy(listener);
 
   if (listener && listener->tls_ctx)
     ctx = (SSL_CTX *)listener->tls_ctx;
@@ -549,6 +554,14 @@ void *ircd_tls_accept(struct Listener *listener, int fd)
   if (!tls)
   {
     ssl_log_error("unable to create SSL session");
+    return NULL;
+  }
+
+  if (SSL_set_session_id_context(tls, session_context,
+                                 sizeof(session_context)) != 1)
+  {
+    ssl_log_error("unable to set TLS session context");
+    SSL_free(tls);
     return NULL;
   }
 
