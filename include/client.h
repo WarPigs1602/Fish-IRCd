@@ -181,7 +181,8 @@ enum Flag
     FLAG_WALLOP,                    /**< send wallops to them */
     FLAG_DEAF,                      /**< Makes user deaf */
     FLAG_BLOCK_UNAUTH_USERS,        /**< Block msgs from unauthenticated users */
-    FLAG_CHSERV,                    /**< Disallow KICK or MODE -o on the user;
+    FLAG_CHSERV,                    /**< Channel service: privileged MODE,
+                                       protected from KICK and MODE -o;
                                        don't display channels in /whois */
     FLAG_DEBUG,                     /**< send global debug/anti-hack info */
     FLAG_ACCOUNT,                   /**< account name has been set */

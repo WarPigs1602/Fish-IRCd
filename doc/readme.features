@@ -1074,7 +1074,9 @@ CHMODE_SERVICE
 Enables the optional channel user mode +y (prefix '!').  It is set
 automatically on channel services (+k users) when they join a channel and
 can only be set or removed by services and servers.  +y is independent of
-+o, but grants channel-operator privileges.
++o, but grants channel-operator privileges.  Channel services (+k user mode)
+may change channel modes even without joining the channel or holding a
+channel prefix; the target of a channel user mode must still be a member.
 
 CHMODE_OWNER
  * Type: boolean

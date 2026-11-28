@@ -3935,7 +3935,8 @@ mode_process_clients(struct ParseState *state)
 	/* Forbid deopping other members with an oplevel less than
          * one's own level, and other members with an oplevel the same
          * as one's own unless both are at MAXOPLEVEL. */
-	if (state->sptr != state->cli_change[i].client
+	if (!IsChannelService(state->sptr)
+            && state->sptr != state->cli_change[i].client
             && state->member
             && ((OpLevel(member) < OpLevel(state->member))
                 || (OpLevel(member) == OpLevel(state->member)

@@ -10,6 +10,148 @@ from p10_server import P10Server
 pytestmark = pytest.mark.single_server
 
 
+async def wait_for_channel_mode(client, channel):
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while True:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError(f"Timed out waiting for MODE on {channel}")
+        mode = await client.wait_for("MODE", timeout=remaining)
+        if mode.params[0] == channel:
+            return mode
+
+
+async def wait_for_bounced_mode(server, channel, modes):
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while True:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise TimeoutError("Timed out waiting for bounced MODE")
+        bounce = await server.wait_for_token("M", timeout=remaining)
+        if bounce.split()[2:4] == [channel, modes]:
+            return bounce
+
+
+async def test_service_modes_without_membership_and_after_losing_service_status(
+    make_client, ulined_server, ircd_hub
+):
+    chanop = await make_client("svcmodeop")
+    target = await make_client("svcmodeuser")
+    channel = "#svcmodeoutside"
+    await chanop.send(f"JOIN {channel}")
+    await chanop.wait_for("366")
+    await target.send(f"JOIN {channel}")
+    await target.wait_for("366")
+    await chanop.wait_for("JOIN")
+    target_numeric = await ulined_server.wait_for_user(target.nick)
+    await chanop.send(f"MODE {channel}")
+    creation = int((await chanop.wait_for("329")).params[-1])
+
+    observer = P10Server(name="notulined.test.net", numeric=5, password="testpass")
+    await observer.connect(ircd_hub["host"], ircd_hub["server_port"])
+    await observer.handshake()
+    try:
+        service = await ulined_server.introduce_user("ModeService", modes="+k")
+        await ulined_server._send(
+            f"{service} M {channel} +o {target_numeric} {creation}"
+        )
+        mode = await wait_for_channel_mode(chanop, channel)
+        assert mode.params == [channel, "+o", target.nick], mode
+        propagated = await observer.wait_for_token("M")
+        assert propagated.split()[0:5] == [
+            service, "M", channel, "+o", target_numeric
+        ]
+
+        await ulined_server._send(
+            f"{service} M {channel} -o {target_numeric} {creation}"
+        )
+        mode = await wait_for_channel_mode(chanop, channel)
+        assert mode.params == [channel, "-o", target.nick], mode
+
+        await ulined_server._send(
+            f"{service} M {channel} +v {target_numeric} {creation + 1}"
+        )
+        bounce = await wait_for_bounced_mode(ulined_server, channel, "-v")
+        assert target_numeric in bounce.split()[4:], bounce
+
+        await ulined_server._send(f"{service} M ModeService -k")
+        await ulined_server._send(f"{service} M {channel} +o {target_numeric}")
+        bounce = await wait_for_bounced_mode(ulined_server, channel, "-oo")
+        assert target_numeric in bounce.split()[4:], bounce
+        await chanop.send(f"NAMES {channel}")
+        names = await chanop.collect_until("366")
+        entries = [
+            entry
+            for message in names if message.command == "353"
+            for entry in message.params[-1].split()
+        ]
+        assert target.nick in entries
+    finally:
+        await observer.disconnect()
+
+
+async def test_service_mode_as_unprivileged_channel_member(make_client, ulined_server):
+    chanop = await make_client("svcmembop")
+    target = await make_client("svcmembuser")
+    channel = "#svcmodeinside"
+    await chanop.send(f"JOIN {channel}")
+    await chanop.wait_for("366")
+    await target.send(f"JOIN {channel}")
+    await target.wait_for("366")
+    await chanop.wait_for("JOIN")
+    target_numeric = await ulined_server.wait_for_user(target.nick)
+
+    service = await ulined_server.introduce_user("MemberSvc", modes="+i")
+    await ulined_server.send_join(service, channel)
+    await chanop.wait_for("JOIN")
+    await ulined_server._send(f"{service} M MemberSvc +k")
+    await ulined_server._send(f"{service} M {channel} +v {target_numeric}")
+    mode = await wait_for_channel_mode(chanop, channel)
+    assert mode.params == [channel, "+v", target.nick], mode
+
+
+async def test_service_can_set_extended_prefixes_from_outside(
+    make_client, ulined_server
+):
+    oper = await make_client("svcxtoper")
+    chanop = await make_client("svcxtop")
+    target = await make_client("svcxtuser")
+    channel = "#svcmodeextended"
+    await oper.send("OPER testoper operpass")
+    await oper.wait_for("381", timeout=10.0)
+    try:
+        for feature in ("CHMODE_OWNER", "CHMODE_HALFOP"):
+            await oper.send(f"SET {feature} TRUE")
+            await oper.wait_for("284")
+
+        await chanop.send(f"JOIN {channel}")
+        await chanop.wait_for("366")
+        await target.send(f"JOIN {channel}")
+        await target.wait_for("366")
+        await chanop.wait_for("JOIN")
+        target_numeric = await ulined_server.wait_for_user(target.nick)
+        service = await ulined_server.introduce_user("PrefixSvc", modes="+k")
+
+        await ulined_server._send(
+            f"{service} M {channel} +qh {target_numeric} {target_numeric}"
+        )
+        mode = await wait_for_channel_mode(chanop, channel)
+        assert mode.params == [channel, "+qh", target.nick, target.nick], mode
+
+        await chanop.send(f"NAMES {channel}")
+        names = await chanop.collect_until("366")
+        entries = [
+            entry
+            for message in names if message.command == "353"
+            for entry in message.params[-1].split()
+        ]
+        assert f"~{target.nick}" in entries
+    finally:
+        for feature in ("CHMODE_OWNER", "CHMODE_HALFOP"):
+            await oper.send(f"SET {feature} FALSE")
+            await oper.wait_for("284")
+
+
 async def test_channel_service_is_opped_and_cannot_be_deopped(
     make_client, ulined_server
 ):
