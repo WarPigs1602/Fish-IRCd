@@ -1194,12 +1194,11 @@ static int tls_negotiate_client(struct Client *cptr, char **fmt, char **fallback
   return res;
 }
 
-static int finish_throttled_tls(struct Client *cptr)
+static int exit_dead_throttled_tls(struct Client *cptr)
 {
-  if (IsDead(cptr) || !MsgQLength(&(cli_sendQ(cptr)))) {
-    if (IsDead(cptr))
-      log_write(LS_SYSTEM, L_WARNING, LOG_NOSNOTICE,
-                "Unable to send TLS throttle rejection");
+  if (IsDead(cptr)) {
+    log_write(LS_SYSTEM, L_WARNING, LOG_NOSNOTICE,
+              "Unable to send TLS throttle rejection");
     exit_client(cptr, cptr, cptr, THROTTLE_REASON);
     return 1;
   }
@@ -1210,10 +1209,12 @@ static int finish_throttled_tls(struct Client *cptr)
 static int tls_handshake_succeeded(struct Client *cptr)
 {
   if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
-    socket_events(&cli_socket(cptr), SOCK_ACTION_SET | SOCK_EVENT_WRITABLE);
+    timer_chg(&cli_proc(cptr), TT_RELATIVE, TLS_HANDSHAKE_TIMEOUT);
+    socket_events(&cli_socket(cptr),
+                  SOCK_ACTION_SET | SOCK_EVENT_READABLE | SOCK_EVENT_WRITABLE);
     sendrawto_one(cptr, "ERROR :%s", THROTTLE_REASON);
     send_queued(cptr);
-    finish_throttled_tls(cptr);
+    exit_dead_throttled_tls(cptr);
     return 0;
   }
   if (IsConnecting(cptr)) {
@@ -1320,7 +1321,7 @@ static void client_sock_callback(struct Event* ev)
       list_next_channels(cptr);
     Debug((DEBUG_SEND, "Sending queued data to %C", cptr));
     send_queued(cptr);
-    if (HasFlag(cptr, FLAG_TLS_THROTTLED) && finish_throttled_tls(cptr))
+    if (HasFlag(cptr, FLAG_TLS_THROTTLED) && exit_dead_throttled_tls(cptr))
       return;
     break;
 
@@ -1338,6 +1339,19 @@ static void client_sock_callback(struct Event* ev)
         /* TLS negotiation succeeded */
         if (!tls_handshake_succeeded(cptr))
           return;
+      }
+      if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
+        unsigned int length;
+        /* Discard registration data until the peer closes or the timer expires.
+         * Closing with unread data can reset the connection before it reads ERROR. */
+        if (ircd_tls_recv(cptr, readbuf, sizeof(readbuf), &length) == IO_FAILURE) {
+          if (MsgQLength(&(cli_sendQ(cptr))))
+            log_write(LS_SYSTEM, L_WARNING, LOG_NOSNOTICE,
+                      "Unable to send TLS throttle rejection");
+          SetFlag(cptr, FLAG_DEADSOCKET);
+          exit_client(cptr, cptr, cptr, THROTTLE_REASON);
+        }
+        return;
       }
       if (read_packet(cptr, 1) == 0) /* error while reading packet */
         fallback = "EOF from client";
@@ -1393,9 +1407,11 @@ static void client_timer_callback(struct Event* ev)
       free_connection(con); /* client is being destroyed */
   } else {
     if (HasFlag(cptr, FLAG_TLS_THROTTLED)) {
-      log_write(LS_SYSTEM, L_INFO, LOG_NOSNOTICE,
-                "TLS throttle rejection timed out");
-      SetFlag(cptr, FLAG_DEADSOCKET);
+      if (IsNegotiatingTLS(cptr) || MsgQLength(&(cli_sendQ(cptr)))) {
+        log_write(LS_SYSTEM, L_INFO, LOG_NOSNOTICE,
+                  "TLS throttle rejection timed out");
+        SetFlag(cptr, FLAG_DEADSOCKET);
+      }
       exit_client(cptr, cptr, cptr, THROTTLE_REASON);
       return;
     }

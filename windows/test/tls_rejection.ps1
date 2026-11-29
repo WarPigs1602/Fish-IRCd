@@ -82,6 +82,8 @@ try {
       $stream = [Net.Security.SslStream]::new($client.GetStream(), $false, { $true })
       $stream.ReadTimeout = 5000
       $stream.AuthenticateAsClient('tls-hub.test.net')
+      $registration = [Text.Encoding]::ASCII.GetBytes("NICK throttle-test`r`nUSER test 0 * :Test`r`n")
+      $stream.Write($registration, 0, $registration.Length)
       $reader = [IO.StreamReader]::new($stream)
       $response = $reader.ReadLine()
       if ($response -match '^ERROR :Your host is trying to \(re\)connect too fast -- throttled$') {
@@ -140,6 +142,26 @@ try {
     }
     if ($received -ne 0) { throw 'TLS session without a client certificate reached the verified listener' }
   } finally { if ($stream) { $stream.Dispose() }; $client.Close() }
+
+  $rejected = $false
+  for ($i = 0; $i -lt 5; $i++) {
+    $client = [Net.Sockets.TcpClient]::new('127.0.0.1', $tlsPort)
+    $stream = $null
+    try {
+      $stream = [Net.Security.SslStream]::new($client.GetStream(), $false, { $true })
+      $stream.ReadTimeout = 8000
+      $stream.AuthenticateAsClient('tls-hub.test.net')
+      $reader = [IO.StreamReader]::new($stream)
+      $response = $reader.ReadLine()
+      if ($response -match '^ERROR :Your host is trying to \(re\)connect too fast -- throttled$') {
+        $rejected = $true
+        if ($null -ne $reader.ReadLine()) { throw 'Unexpected data after TLS throttle rejection' }
+        break
+      }
+      if ($response -notmatch '^NOTICE AUTH ') { throw "Unexpected TLS response: $response" }
+    } finally { if ($stream) { $stream.Dispose() }; $client.Close() }
+  }
+  if (-not $rejected) { throw 'TLS throttle did not reject the idle client' }
 } finally {
   if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
 }
