@@ -414,6 +414,10 @@ struct Client;
 #define TOK_CONFIG		"CF"
 #define CMD_CONFIG		MSG_CONFIG, TOK_CONFIG
 
+#define MSG_SVSNICK		"SVSNICK"
+#define TOK_SVSNICK		"SN"
+#define CMD_SVSNICK		MSG_SVSNICK, TOK_SVSNICK
+
 /*
  * Constants
  */

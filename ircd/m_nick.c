@@ -82,6 +82,7 @@
 #include "config.h"
 
 #include "IPcheck.h"
+#include "channel.h"
 #include "client.h"
 #include "gline.h"
 #include "hash.h"
@@ -94,11 +95,13 @@
 #include "msg.h"
 #include "numeric.h"
 #include "numnicks.h"
+#include "s_conf.h"
 #include "s_debug.h"
 #include "s_misc.h"
 #include "s_user.h"
 #include "send.h"
 #include "sys.h"
+#include "whowas.h"
 
 /* #include <assert.h> -- Now using assert in ircd_log.h */
 #include <stdlib.h>
@@ -505,4 +508,65 @@ int ms_nick(struct Client* cptr, struct Client* sptr, int parc, char* parv[])
   if (lastnick == cli_lastnick(acptr))
     return 0;
   return set_nick_name(cptr, sptr, nick, parc, parv);
+}
+
+/*
+ * ms_svsnick - forced nick change by services
+ *
+ * parv[0] = sender prefix (a U-lined server)
+ * parv[1] = numeric of the user whose nick is changed
+ * parv[2] = new nickname
+ *
+ * The server the user is connected to performs the change and announces it
+ * as an ordinary NICK. Invalid nicks and nicks in use are ignored.
+ */
+int ms_svsnick(struct Client* cptr, struct Client* sptr, int parc, char* parv[])
+{
+  struct Client* target;
+  struct Client* acptr;
+  struct Membership* member;
+  char nick[NICKLEN + 2];
+
+  if (parc < 3)
+    return need_more_params(sptr, "SVSNICK");
+
+  if (!IsServer(sptr))
+    return protocol_violation(cptr, "SVSNICK from non-server %s", cli_name(sptr));
+
+  /* Ignore the message if the target is unknown */
+  if (!(target = findNUser(parv[1])))
+    return 0;
+
+  /* Forced nick changes must come from services */
+  if (!find_conf_byhost(cli_confs(sptr), cli_name(sptr), CONF_UWORLD))
+    return protocol_violation(cptr, "Non-U:lined server %s forced nick change on user %s",
+                              cli_name(sptr), cli_name(target));
+
+  if (!MyConnect(target)) {
+    sendcmdto_one(sptr, CMD_SVSNICK, cli_user(target)->server, "%C %s", target, parv[2]);
+    return 0;
+  }
+
+  ircd_strncpy(nick, parv[2], NICKLEN);
+  nick[NICKLEN] = '\0';
+  if (!do_nick_name(nick) || strcmp(nick, parv[2]))
+    return 0;
+
+  /* The new nick must be free (apart from a change of case) */
+  if ((acptr = SeekClient(nick)) && (acptr != target || !strcmp(cli_name(target), nick)))
+    return 0;
+
+  for (member = cli_user(target)->channel; member; member = member->next_channel)
+    ClearBanValid(member);
+
+  cli_lastnick(target) = TStime();
+  sendcmdto_common_channels_butone(target, CMD_NICK, NULL, ":%s", nick);
+  add_history(target, 1);
+  sendcmdto_serv_butone(target, CMD_NICK, NULL, "%s %Tu", nick, cli_lastnick(target));
+  sendto_opmask_butone(0, SNO_OLDSNO, "Forced nick change: %C -> %s by %C", target, nick, sptr);
+
+  hRemClient(target);
+  strcpy(cli_name(target), nick);
+  hAddClient(target);
+  return 0;
 }

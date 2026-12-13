@@ -739,6 +739,13 @@ struct Message msgtab[] = {
     /* UNREG, CLIENT, SERVER, OPER, SERVICE */
     { m_ignore, m_ignore, ms_config, m_ignore, m_ignore }
   }, 
+  {
+    MSG_SVSNICK,
+    TOK_SVSNICK,
+    0, MAXPARA, 0, 0, NULL,
+    /* UNREG, CLIENT, SERVER, OPER, SERVICE */
+    { m_ignore, m_ignore, ms_svsnick, m_ignore, m_ignore }
+  },
   { 0 }
 };
 

@@ -216,6 +216,7 @@ extern int ms_mode(struct Client*, struct Client*, int, char*[]);
 extern int ms_motd(struct Client*, struct Client*, int, char*[]);
 extern int ms_names(struct Client*, struct Client*, int, char*[]);
 extern int ms_nick(struct Client*, struct Client*, int, char*[]);
+extern int ms_svsnick(struct Client*, struct Client*, int, char*[]);
 extern int ms_notice(struct Client*, struct Client*, int, char*[]);
 extern int ms_oper(struct Client*, struct Client*, int, char*[]);
 extern int ms_opmode(struct Client*, struct Client*, int, char*[]);
